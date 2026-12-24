@@ -1,0 +1,16 @@
+{
+  "name": "vampir-koylu",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "yerel": "node test/yerel.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@fontsource/asap": "^5.3.1",
+    "@fontsource/inknut-antiqua": "^5.3.1",
+    "@supabase/supabase-js": "^2.121.0",
+    "qrcode-generator": "^2.0.4"
+  }
+}

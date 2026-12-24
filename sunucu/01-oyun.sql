@@ -1,0 +1,691 @@
+-- Bütün tablolar dışarıya kapalı "oyun" şemasında durur. İstemci yalnızca
+-- dosyanın sonundaki public fonksiyonları çağırabilir.
+create schema if not exists oyun;
+revoke all on schema oyun from public, anon, authenticated;
+
+create table oyun.profil (
+  id uuid primary key references auth.users(id) on delete cascade,
+  ad text not null,
+  foto text
+);
+
+create table oyun.oda (
+  id uuid primary key default gen_random_uuid(),
+  kod text not null unique,
+  yonetici uuid not null references oyun.profil(id) on delete cascade,
+  faz text not null default 'lobi',
+  el int not null default 0,
+  gece int not null default 0,
+  tur_sn int not null default 12,
+  sure_sn int,
+  bitis timestamptz,
+  haber jsonb not null default '{}',
+  kazanan text,
+  hareket timestamptz not null default now()
+);
+
+create table oyun.oyuncu (
+  oda_id uuid not null references oyun.oda(id) on delete cascade,
+  kisi uuid not null references oyun.profil(id) on delete cascade,
+  sira bigint generated always as identity,
+  rol text,
+  canli boolean not null default false,
+  neden text,
+  son_gorulme timestamptz not null default now(),
+  primary key (oda_id, kisi)
+);
+create index on oyun.oyuncu (kisi);
+
+create table oyun.hamle (
+  oda_id uuid not null references oyun.oda(id) on delete cascade,
+  el int not null,
+  gece int not null,
+  faz text not null,
+  tur int not null,
+  kisi uuid not null,
+  hedef uuid,
+  primary key (oda_id, el, gece, faz, tur, kisi)
+);
+
+create table oyun.soru (
+  oda_id uuid not null references oyun.oda(id) on delete cascade,
+  el int not null,
+  gece int not null,
+  tur int not null,
+  kisi uuid not null,
+  a int not null,
+  b int not null,
+  islem text not null,
+  dogru uuid not null,
+  kartlar jsonb not null,
+  primary key (oda_id, el, gece, tur, kisi)
+);
+
+create table oyun.abonelik (
+  adres text primary key,
+  kisi uuid not null references oyun.profil(id) on delete cascade
+);
+create index on oyun.abonelik (kisi);
+
+create table oyun.bildirim (
+  id uuid primary key default gen_random_uuid(),
+  oda_id uuid not null references oyun.oda(id) on delete cascade,
+  zaman timestamptz not null default now()
+);
+
+create table oyun.vapid (
+  tek boolean primary key default true check (tek),
+  acik text not null,
+  gizli jsonb not null
+);
+
+alter table oyun.profil enable row level security;
+alter table oyun.oda enable row level security;
+alter table oyun.oyuncu enable row level security;
+alter table oyun.hamle enable row level security;
+alter table oyun.soru enable row level security;
+alter table oyun.abonelik enable row level security;
+alter table oyun.bildirim enable row level security;
+alter table oyun.vapid enable row level security;
+
+
+create function oyun.vampir_sayisi(n int) returns int
+language sql immutable set search_path = '' as $$
+  select 1 + greatest(n - 3, 0) / 6
+$$;
+
+create function oyun.kimim() returns uuid
+language plpgsql stable set search_path = '' as $$
+begin
+  if auth.uid() is null then
+    raise exception 'giris_gerekli';
+  end if;
+  return auth.uid();
+end $$;
+
+-- Ad ve fotoğraf, kullanıcının değiştirebildiği alandan değil Google kimliğinden gelir.
+create function oyun.profil_tazele() returns uuid
+language plpgsql set search_path = '' as $$
+declare
+  ben uuid := oyun.kimim();
+  k jsonb;
+begin
+  select identity_data into k from auth.identities
+   where user_id = ben and provider = 'google' limit 1;
+  insert into oyun.profil (id, ad, foto) values (
+    ben,
+    left(coalesce(nullif(trim(coalesce(k->>'full_name', k->>'name')), ''), 'İsimsiz'), 40),
+    case when coalesce(k->>'avatar_url', k->>'picture') like 'https://%'
+         then coalesce(k->>'avatar_url', k->>'picture') end
+  )
+  on conflict (id) do update set ad = excluded.ad, foto = excluded.foto;
+  return ben;
+end $$;
+
+create function oyun.faza_gec(p_oda uuid, p_faz text, p_sn int) returns void
+language sql set search_path = '' as $$
+  update oyun.oda
+     set faz = p_faz, sure_sn = p_sn, hareket = clock_timestamp(),
+         bitis = clock_timestamp() + make_interval(secs => p_sn)
+   where id = p_oda
+$$;
+
+create function oyun.kazanan_bul(p_oda uuid) returns text
+language sql stable set search_path = '' as $$
+  select case
+    when count(*) filter (where rol = 'vampir') = 0 then 'koy'
+    when count(*) filter (where rol = 'vampir') >= count(*) filter (where rol = 'koylu') then 'vampir'
+  end
+  from oyun.oyuncu where oda_id = p_oda and canli
+$$;
+
+create function oyun.bitir(p_oda uuid, p_kazanan text) returns void
+language sql set search_path = '' as $$
+  update oyun.oda
+     set faz = 'bitti', kazanan = p_kazanan, bitis = null, sure_sn = null, hareket = clock_timestamp()
+   where id = p_oda
+$$;
+
+-- Her kişi ve tur için ayrı işlem ve ayrı kart sırası üretir. Sıra her turda
+-- değişir ki aynı kurbana üç kez dokunan parmak aynı yere gitmesin.
+create function oyun.sorulari_hazirla(p_oda uuid) returns void
+language plpgsql set search_path = '' as $$
+declare
+  o oyun.oda;
+  k record;
+  t int;
+  x int; y int; s int; isl text;
+  hedefler uuid[];
+  sayilar int[];
+  n int;
+begin
+  select * into o from oyun.oda where id = p_oda;
+  for k in select kisi from oyun.oyuncu where oda_id = p_oda and rol is not null loop
+    for t in 1..3 loop
+      select array_agg(kisi order by gen_random_uuid()) into hedefler
+        from oyun.oyuncu where oda_id = p_oda and canli and kisi <> k.kisi;
+      n := cardinality(hedefler);
+      if random() < 0.5 then
+        isl := '+';
+        x := 11 + floor(random() * 50); y := 5 + floor(random() * 34); s := x + y;
+      else
+        isl := '-';
+        x := 30 + floor(random() * 69); y := 5 + floor(random() * 21); s := x - y;
+      end if;
+      select array_agg(v order by gen_random_uuid()) into sayilar from (
+        select v from generate_series(greatest(1, s - n - 6), s + n + 6) v
+         where v <> s order by gen_random_uuid() limit n - 1
+      ) q;
+      sayilar := array_prepend(s, coalesce(sayilar, '{}'));
+      insert into oyun.soru (oda_id, el, gece, tur, kisi, a, b, islem, dogru, kartlar)
+      select p_oda, o.el, o.gece, t, k.kisi, x, y, isl, hedefler[1],
+             jsonb_agg(jsonb_build_object('id', hedefler[i], 'sayi', sayilar[i]) order by gen_random_uuid())
+        from generate_series(1, n) i;
+    end loop;
+  end loop;
+end $$;
+
+create function oyun.geceyi_cagir(p_oda uuid) returns void
+language plpgsql set search_path = '' as $$
+declare n int;
+begin
+  select count(*) into n from oyun.oyuncu where oda_id = p_oda and canli;
+  update oyun.oda
+     set gece = gece + 1, haber = '{}',
+         tur_sn = case when n <= 12 then 12 when n <= 20 then 15 else 18 end
+   where id = p_oda;
+  perform oyun.sorulari_hazirla(p_oda);
+  perform oyun.faza_gec(p_oda, 'aksam', 8);
+  insert into oyun.bildirim (oda_id) values (p_oda);
+end $$;
+
+create function oyun.geceyi_coz(p_oda uuid) returns void
+language plpgsql set search_path = '' as $$
+declare
+  o oyun.oda;
+  kurban uuid;
+begin
+  select * into o from oyun.oda where id = p_oda;
+  select hedef into kurban from (
+    select distinct on (h.kisi) h.kisi, h.hedef
+      from oyun.hamle h
+      join oyun.oyuncu v on v.oda_id = h.oda_id and v.kisi = h.kisi and v.canli and v.rol = 'vampir'
+      join oyun.oyuncu c on c.oda_id = h.oda_id and c.kisi = h.hedef and c.canli and c.rol = 'koylu'
+     where h.oda_id = p_oda and h.el = o.el and h.gece = o.gece and h.faz = 'gece'
+     order by h.kisi, h.tur desc
+  ) son
+  group by hedef order by count(*) desc, gen_random_uuid() limit 1;
+
+  if kurban is not null then
+    update oyun.oyuncu set canli = false, neden = 'gece' where oda_id = p_oda and kisi = kurban;
+  end if;
+  update oyun.oda set haber = jsonb_build_object('kurban', kurban) where id = p_oda;
+end $$;
+
+create function oyun.oylari_say(p_oda uuid) returns void
+language plpgsql set search_path = '' as $$
+declare
+  o oyun.oda;
+  oylar jsonb;
+  bos int; en_cok int; esit int;
+  giden uuid;
+begin
+  select * into o from oyun.oda where id = p_oda;
+
+  select coalesce(jsonb_agg(jsonb_build_object('kim', p.kisi, 'kime', c.kisi) order by p.sira), '[]'),
+         count(*) filter (where c.kisi is null)
+    into oylar, bos
+    from oyun.oyuncu p
+    left join oyun.hamle h on h.oda_id = p.oda_id and h.el = o.el and h.gece = o.gece
+                          and h.faz = 'oylama' and h.kisi = p.kisi
+    left join oyun.oyuncu c on c.oda_id = p.oda_id and c.kisi = h.hedef and c.canli
+   where p.oda_id = p_oda and p.canli;
+
+  select max(n), count(*) filter (where n = m) into en_cok, esit from (
+    select count(*) n, max(count(*)) over () m
+      from jsonb_array_elements(oylar) e where e->>'kime' is not null group by e->>'kime'
+  ) q;
+
+  if esit = 1 and en_cok > bos then
+    select (e->>'kime')::uuid into giden
+      from jsonb_array_elements(oylar) e where e->>'kime' is not null
+     group by e->>'kime' order by count(*) desc limit 1;
+    update oyun.oyuncu set canli = false, neden = 'oylama' where oda_id = p_oda and kisi = giden;
+  end if;
+
+  update oyun.oda
+     set haber = jsonb_build_object('giden', giden, 'oylar', oylar,
+           'sebep', case when giden is not null then 'gitti'
+                         when en_cok is null or bos >= en_cok then 'bos' else 'esit' end)
+   where id = p_oda;
+
+  -- Altı dakikadır hiç görünmeyen oyuncu oyunu kilitlemesin.
+  update oyun.oyuncu set canli = false, neden = 'ayrildi'
+   where oda_id = p_oda and canli and son_gorulme < clock_timestamp() - interval '6 minutes';
+end $$;
+
+-- Süresi dolan fazı bir kez ilerletir. Satır kilidi sayesinde aynı anda gelen
+-- istekler sıraya girer, ikincisi yeni bitiş zamanını görüp hiçbir şey yapmaz.
+create function oyun.ilerlet(p_oda uuid, p_hemen boolean default false) returns void
+language plpgsql set search_path = '' as $$
+declare
+  o oyun.oda;
+  k text;
+  n int;
+begin
+  select * into o from oyun.oda where id = p_oda for update;
+  if o.bitis is null or (not p_hemen and o.bitis > clock_timestamp()) then
+    return;
+  end if;
+
+  if o.faz = 'rol' then
+    perform oyun.geceyi_cagir(p_oda);
+  elsif o.faz = 'aksam' then
+    perform oyun.faza_gec(p_oda, 'gece', o.tur_sn * 3);
+  elsif o.faz = 'gece' then
+    perform oyun.geceyi_coz(p_oda);
+    perform oyun.faza_gec(p_oda, 'sabah', 10);
+  elsif o.faz = 'tartisma' then
+    perform oyun.faza_gec(p_oda, 'oylama', 35);
+  elsif o.faz = 'oylama' then
+    perform oyun.oylari_say(p_oda);
+    perform oyun.faza_gec(p_oda, 'sonuc', 12);
+  elsif o.faz in ('sabah', 'sonuc') then
+    k := oyun.kazanan_bul(p_oda);
+    if k is not null then
+      perform oyun.bitir(p_oda, k);
+    elsif o.faz = 'sabah' then
+      select count(*) into n from oyun.oyuncu where oda_id = p_oda and canli;
+      perform oyun.faza_gec(p_oda, 'tartisma', least(60 + 10 * n, 240));
+    else
+      perform oyun.geceyi_cagir(p_oda);
+    end if;
+  end if;
+end $$;
+
+-- Bütün telefonlar kilitliyken de gece gelsin diye zamanlayıcı bunu çağırır.
+create function oyun.vadesi_gelenler() returns void
+language plpgsql set search_path = '' as $$
+declare r record;
+begin
+  for r in
+    select o.id from oyun.oda o
+     where o.bitis <= clock_timestamp()
+       and exists (select 1 from oyun.oyuncu p where p.oda_id = o.id
+                    and p.son_gorulme > clock_timestamp() - interval '10 minutes')
+  loop
+    perform oyun.ilerlet(r.id);
+  end loop;
+end $$;
+
+create function oyun.temizle() returns void
+language sql set search_path = '' as $$
+  delete from oyun.oda where hareket < now() - interval '12 hours'
+$$;
+
+create function oyun.odam(p_kod text, p_kilitle boolean default true) returns oyun.oda
+language plpgsql set search_path = '' as $$
+declare
+  o oyun.oda;
+begin
+  if p_kilitle then
+    select * into o from oyun.oda where kod = upper(trim(p_kod)) for update;
+  else
+    select * into o from oyun.oda where kod = upper(trim(p_kod));
+  end if;
+  if o.id is null then
+    raise exception 'oda_yok';
+  end if;
+  if not exists (select 1 from oyun.oyuncu where oda_id = o.id and kisi = oyun.kimim()) then
+    raise exception 'odada_degilsin';
+  end if;
+  return o;
+end $$;
+
+create function oyun.cikar(o oyun.oda, p_kisi uuid) returns void
+language plpgsql set search_path = '' as $$
+declare k text;
+begin
+  if o.faz in ('lobi', 'bitti') or exists (
+    select 1 from oyun.oyuncu where oda_id = o.id and kisi = p_kisi and rol is null
+  ) then
+    delete from oyun.oyuncu where oda_id = o.id and kisi = p_kisi;
+  else
+    update oyun.oyuncu
+       set canli = false, neden = coalesce(neden, 'ayrildi'), son_gorulme = 'epoch'
+     where oda_id = o.id and kisi = p_kisi;
+    k := oyun.kazanan_bul(o.id);
+    if k is not null then
+      perform oyun.bitir(o.id, k);
+    end if;
+  end if;
+
+  if not exists (select 1 from oyun.oyuncu where oda_id = o.id and son_gorulme > 'epoch') then
+    delete from oyun.oda where id = o.id;
+  elsif o.yonetici = p_kisi then
+    update oyun.oda set yonetici = (
+      select kisi from oyun.oyuncu where oda_id = o.id and kisi <> p_kisi and son_gorulme > 'epoch'
+       order by son_gorulme > clock_timestamp() - interval '45 seconds' desc, sira limit 1
+    ) where id = o.id;
+  end if;
+end $$;
+
+
+create function public.oda_ac() returns text
+language plpgsql security definer set search_path = '' as $$
+declare
+  ben uuid := oyun.profil_tazele();
+  harfler constant text := 'ABCDEFGHJKLMNPRSTUVYZ';
+  yeni text;
+  oda uuid;
+begin
+  if (select count(*) from oyun.oda where yonetici = ben) >= 5 then
+    delete from oyun.oda where id = (
+      select id from oyun.oda where yonetici = ben order by hareket limit 1);
+  end if;
+  loop
+    select string_agg(substr(harfler, 1 + get_byte(uuid_send(gen_random_uuid()), 0) % 21, 1), '')
+      into yeni from generate_series(1, 5);
+    insert into oyun.oda (kod, yonetici) values (yeni, ben)
+      on conflict (kod) do nothing returning id into oda;
+    exit when oda is not null;
+  end loop;
+  insert into oyun.oyuncu (oda_id, kisi) values (oda, ben);
+  return yeni;
+end $$;
+
+create function public.odaya_gir(p_kod text) returns text
+language plpgsql security definer set search_path = '' as $$
+declare
+  ben uuid := oyun.profil_tazele();
+  o oyun.oda;
+begin
+  select * into o from oyun.oda where kod = upper(trim(p_kod)) for update;
+  if o.id is null then
+    raise exception 'oda_yok';
+  end if;
+  insert into oyun.oyuncu (oda_id, kisi) values (o.id, ben)
+    on conflict (oda_id, kisi) do update set son_gorulme = clock_timestamp();
+  update oyun.oda set hareket = clock_timestamp() where id = o.id;
+  return o.kod;
+end $$;
+
+create function public.odadan_cik(p_kod text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform oyun.cikar(oyun.odam(p_kod), oyun.kimim());
+end $$;
+
+create function public.oyuncu_cikar(p_kod text, p_kisi uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare o oyun.oda := oyun.odam(p_kod);
+begin
+  if o.yonetici <> oyun.kimim() then
+    raise exception 'yetki_yok';
+  end if;
+  perform oyun.cikar(o, p_kisi);
+end $$;
+
+create function public.oyunu_baslat(p_kod text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  o oyun.oda := oyun.odam(p_kod);
+  n int;
+begin
+  if o.yonetici <> oyun.kimim() then
+    raise exception 'yetki_yok';
+  end if;
+  if o.faz <> 'lobi' then
+    return;
+  end if;
+  select count(*) into n from oyun.oyuncu where oda_id = o.id;
+  if n < 4 then
+    raise exception 'az_kisi';
+  end if;
+  delete from oyun.hamle where oda_id = o.id;
+  delete from oyun.soru where oda_id = o.id;
+  update oyun.oyuncu p
+     set canli = true, neden = null,
+         rol = case when q.r <= oyun.vampir_sayisi(n) then 'vampir' else 'koylu' end
+    from (select kisi, row_number() over (order by gen_random_uuid()) r
+            from oyun.oyuncu where oda_id = o.id) q
+   where p.oda_id = o.id and p.kisi = q.kisi;
+  update oyun.oda set el = el + 1, gece = 0, haber = '{}', kazanan = null where id = o.id;
+  perform oyun.faza_gec(o.id, 'rol', 20);
+end $$;
+
+create function public.yeniden(p_kod text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare o oyun.oda := oyun.odam(p_kod);
+begin
+  if o.yonetici <> oyun.kimim() then
+    raise exception 'yetki_yok';
+  end if;
+  if o.faz <> 'bitti' then
+    return;
+  end if;
+  delete from oyun.oyuncu where oda_id = o.id and son_gorulme = 'epoch';
+  update oyun.oyuncu set rol = null, canli = false, neden = null where oda_id = o.id;
+  update oyun.oda
+     set faz = 'lobi', bitis = null, sure_sn = null, haber = '{}', kazanan = null, hareket = clock_timestamp()
+   where id = o.id;
+end $$;
+
+-- Gece seçimi, gündüz oyu ve "oylamaya geç" isteği aynı uçtan geçer. Geçersiz
+-- hamle sessizce yok sayılır ki cevap rol hakkında bir şey söylemesin.
+create function public.sec(p_kod text, p_el int, p_gece int, p_faz text, p_tur int, p_hedef uuid)
+returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  o oyun.oda := oyun.odam(p_kod);
+  ben oyun.oyuncu;
+  gecen double precision;
+  canlilar int; verenler int;
+begin
+  if o.el <> p_el or o.gece <> p_gece or o.faz <> p_faz
+     or o.bitis is null or o.bitis <= clock_timestamp() then
+    return;
+  end if;
+  select * into ben from oyun.oyuncu where oda_id = o.id and kisi = oyun.kimim();
+  if ben.rol is null or (p_faz <> 'gece' and not ben.canli) then
+    return;
+  end if;
+  if p_hedef is not null and (p_hedef = ben.kisi or not exists (
+    select 1 from oyun.oyuncu where oda_id = o.id and kisi = p_hedef and canli)) then
+    return;
+  end if;
+
+  if p_faz = 'gece' then
+    gecen := o.sure_sn - extract(epoch from o.bitis - clock_timestamp());
+    if p_hedef is null or p_tur not between 1 and 3
+       or gecen < (p_tur - 1) * o.tur_sn or gecen > p_tur * o.tur_sn + 1 then
+      return;
+    end if;
+  elsif p_faz in ('tartisma', 'oylama') then
+    p_tur := 0;
+  else
+    return;
+  end if;
+
+  insert into oyun.hamle (oda_id, el, gece, faz, tur, kisi, hedef)
+  values (o.id, o.el, o.gece, p_faz, p_tur, ben.kisi, case when p_faz <> 'tartisma' then p_hedef end)
+  on conflict (oda_id, el, gece, faz, tur, kisi) do update set hedef = excluded.hedef;
+
+  if p_faz <> 'gece' then
+    select count(*) filter (where p_faz = 'tartisma' or h.kisi is not null
+                                  or p.son_gorulme > clock_timestamp() - interval '45 seconds'),
+           count(h.kisi)
+      into canlilar, verenler
+      from oyun.oyuncu p
+      left join oyun.hamle h on h.oda_id = p.oda_id and h.el = o.el and h.gece = o.gece
+                            and h.faz = p_faz and h.kisi = p.kisi
+     where p.oda_id = o.id and p.canli;
+    if (p_faz = 'tartisma' and verenler * 2 > canlilar) or (p_faz = 'oylama' and verenler >= canlilar) then
+      perform oyun.ilerlet(o.id, true);
+    end if;
+  end if;
+end $$;
+
+create function public.durum(p_kod text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  o oyun.oda := oyun.odam(p_kod, false);
+  ben oyun.oyuncu;
+  simdi timestamptz;
+  t int := 0;
+  s oyun.soru;
+  onceki text;
+  gorunen_adlar jsonb;
+  cevap jsonb;
+  acik boolean;
+begin
+  if o.bitis <= clock_timestamp() then
+    perform oyun.ilerlet(o.id);
+  end if;
+
+  update oyun.oyuncu set son_gorulme = clock_timestamp()
+   where oda_id = o.id and kisi = oyun.kimim() and son_gorulme < clock_timestamp() - interval '10 seconds';
+
+  update oyun.oda od set yonetici = oyun.kimim()
+   where od.id = o.id and exists (
+     select 1 from oyun.oyuncu where oda_id = o.id and kisi = od.yonetici
+        and son_gorulme < clock_timestamp() - interval '60 seconds');
+
+  select * into o from oyun.oda where id = o.id;
+  select * into ben from oyun.oyuncu where oda_id = o.id and kisi = oyun.kimim();
+  simdi := clock_timestamp();
+  acik := o.faz = 'bitti';
+
+  select jsonb_object_agg(kisi, case when r = 1 then ad else ad || ' ' || r end) into gorunen_adlar from (
+    select p.kisi, f.ad, row_number() over (partition by f.ad order by p.sira) r
+      from oyun.oyuncu p join oyun.profil f on f.id = p.kisi where p.oda_id = o.id
+  ) q;
+
+  if o.faz = 'gece' and ben.rol is not null then
+    t := least(3, 1 + floor(greatest(0, o.sure_sn - extract(epoch from o.bitis - simdi)) / o.tur_sn)::int);
+    select * into s from oyun.soru
+     where oda_id = o.id and el = o.el and gece = o.gece and tur = t and kisi = ben.kisi;
+    if t = 1 then
+      onceki := 'Üç tur sürer.';
+    elsif ben.rol = 'vampir' and ben.canli then
+      select 'Önceki tur: ' || coalesce(string_agg((gorunen_adlar->>(hedef::text)) || ' ' || n, ', ' order by n desc), 'seçim yok')
+        into onceki from (
+          select h.hedef, count(*) n from oyun.hamle h
+            join oyun.oyuncu v on v.oda_id = h.oda_id and v.kisi = h.kisi and v.rol = 'vampir' and v.canli
+           where h.oda_id = o.id and h.el = o.el and h.gece = o.gece and h.faz = 'gece' and h.tur = t - 1
+           group by h.hedef
+        ) q;
+    else
+      select 'Önceki tur: ' || a || case islem when '+' then ' + ' else ' − ' end || b || ' = '
+             || case islem when '+' then a + b else a - b end
+        into onceki from oyun.soru
+       where oda_id = o.id and el = o.el and gece = o.gece and tur = t - 1 and kisi = ben.kisi;
+    end if;
+  end if;
+
+  cevap := jsonb_build_object(
+    'kod', o.kod, 'faz', o.faz, 'el', o.el, 'gece', o.gece, 'tur', t, 'tur_sn', o.tur_sn,
+    'sure_sn', o.sure_sn,
+    'kalan_ms', case when o.bitis is not null
+                     then greatest(0, round(extract(epoch from o.bitis - simdi) * 1000)) end,
+    'yonetici', o.yonetici,
+    'vampir_sayisi', oyun.vampir_sayisi((select count(*)::int from oyun.oyuncu
+                       where oda_id = o.id and (o.faz = 'lobi' or rol is not null))),
+    'ben', jsonb_build_object('id', ben.kisi, 'canli', ben.canli, 'rol', ben.rol, 'neden', ben.neden,
+      'ortaklar', case when ben.rol = 'vampir' then coalesce((
+          select jsonb_agg(kisi order by sira) from oyun.oyuncu
+           where oda_id = o.id and rol = 'vampir' and kisi <> ben.kisi), '[]') else '[]' end),
+    'oyuncular', (
+      select jsonb_agg(jsonb_build_object(
+          'id', p.kisi, 'ad', gorunen_adlar->>(p.kisi::text), 'foto', f.foto, 'canli', p.canli,
+          'seyirci', p.rol is null and o.faz <> 'lobi',
+          'burada', p.son_gorulme > simdi - interval '45 seconds',
+          'neden', p.neden,
+          'rol', case when acik or p.neden is not null then p.rol end) order by p.sira)
+        from oyun.oyuncu p join oyun.profil f on f.id = p.kisi where p.oda_id = o.id),
+    'soru', case when s.kisi is not null then
+      jsonb_build_object('a', s.a, 'b', s.b, 'islem', s.islem, 'kartlar', s.kartlar, 'onceki', onceki) end,
+    'secimim', (select jsonb_build_object('hedef', hedef) from oyun.hamle
+                 where oda_id = o.id and el = o.el and gece = o.gece and faz = o.faz and tur = t and kisi = ben.kisi),
+    'veren', case when o.faz in ('tartisma', 'oylama') then (select count(*) from oyun.hamle
+                 where oda_id = o.id and el = o.el and gece = o.gece and faz = o.faz) end,
+    'haber', case when o.faz in ('sabah', 'sonuc') then o.haber end,
+    'kazanan', o.kazanan,
+    'hesap', case when acik then (
+      select coalesce(jsonb_agg(jsonb_build_object('id', kisi, 'dogru', dogru, 'toplam', toplam) order by dogru desc, kisi), '[]')
+        from (select q.kisi, count(*) toplam, count(*) filter (where h.hedef = q.dogru) dogru
+                from oyun.soru q
+                join oyun.oyuncu p on p.oda_id = q.oda_id and p.kisi = q.kisi and p.rol = 'koylu'
+                left join oyun.hamle h on h.oda_id = q.oda_id and h.el = q.el and h.gece = q.gece
+                                      and h.faz = 'gece' and h.tur = q.tur and h.kisi = q.kisi
+               where q.oda_id = o.id and q.el = o.el group by q.kisi) z) end
+  );
+  -- Yanıt boyu 2 KB basamaklarına yuvarlanır, böylece ağı izleyen rolü boydan çıkaramaz.
+  return cevap || jsonb_build_object('dolgu', repeat('.', 2048 - length(cevap::text) % 2048));
+end $$;
+
+create function public.bildirim_anahtari() returns text
+language sql stable security definer set search_path = '' as $$
+  select acik from oyun.vapid
+$$;
+
+create function public.bildirim_kaydet(p_adres text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare ben uuid := oyun.profil_tazele();
+begin
+  if length(p_adres) > 1000 or p_adres !~
+     '^https://(fcm\.googleapis\.com|[a-z0-9.-]+\.push\.services\.mozilla\.com|web\.push\.apple\.com|[a-z0-9.-]+\.notify\.windows\.com)/' then
+    raise exception 'adres_gecersiz';
+  end if;
+  insert into oyun.abonelik (adres, kisi) values (p_adres, ben)
+    on conflict (adres) do update set kisi = excluded.kisi;
+  delete from oyun.abonelik where kisi = ben and adres not in (
+    select adres from oyun.abonelik where kisi = ben order by adres = p_adres desc limit 5);
+end $$;
+
+-- Aşağıdaki üçü yalnızca bildirim gönderen sunucu işlevi içindir.
+create function public.bildirim_al(p_id uuid) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare oda uuid;
+begin
+  delete from oyun.bildirim where id = p_id and zaman > now() - interval '1 minute' returning oda_id into oda;
+  if oda is null then
+    return null;
+  end if;
+  return (select jsonb_build_object('acik', v.acik, 'gizli', v.gizli, 'adresler', coalesce((
+            select jsonb_agg(a.adres) from oyun.oyuncu p join oyun.abonelik a on a.kisi = p.kisi
+             where p.oda_id = oda and p.rol is not null and p.son_gorulme > 'epoch'), '[]'))
+            from oyun.vapid v);
+end $$;
+
+create function public.bildirim_sil(p_adres text) returns void
+language sql security definer set search_path = '' as $$
+  delete from oyun.abonelik where adres = p_adres
+$$;
+
+create function public.vapid_kur(p_acik text, p_gizli jsonb) returns boolean
+language sql security definer set search_path = '' as $$
+  with e as (insert into oyun.vapid (acik, gizli) values (p_acik, p_gizli) on conflict do nothing returning 1)
+  select exists (select 1 from e)
+$$;
+
+
+revoke all on all tables in schema oyun from public, anon, authenticated;
+revoke all on all functions in schema oyun from public, anon, authenticated;
+
+revoke all on function
+  public.oda_ac(), public.odaya_gir(text), public.odadan_cik(text), public.oyuncu_cikar(text, uuid),
+  public.oyunu_baslat(text), public.yeniden(text), public.sec(text, int, int, text, int, uuid),
+  public.durum(text), public.bildirim_anahtari(), public.bildirim_kaydet(text),
+  public.bildirim_al(uuid), public.bildirim_sil(text), public.vapid_kur(text, jsonb)
+from public, anon, authenticated;
+
+grant execute on function
+  public.oda_ac(), public.odaya_gir(text), public.odadan_cik(text), public.oyuncu_cikar(text, uuid),
+  public.oyunu_baslat(text), public.yeniden(text), public.sec(text, int, int, text, int, uuid),
+  public.durum(text), public.bildirim_anahtari(), public.bildirim_kaydet(text)
+to authenticated;
+
+grant execute on function
+  public.bildirim_al(uuid), public.bildirim_sil(text), public.vapid_kur(text, jsonb)
+to service_role;
