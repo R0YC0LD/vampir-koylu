@@ -5,7 +5,7 @@ import { masa } from './masa.mjs';
 test('gece bildirimi içeriksiz, geçerli imzalı gider ve ölü adresi siler', async () => {
   const m = await masa(4);
   let karsila;
-  globalThis.Deno = { env: { get: (k) => (k === 'SUPABASE_URL' ? 'https://proje.test' : 'gizli') }, serve: (f) => { karsila = f; } };
+  globalThis.Deno = { env: { get: (k) => ({ SUPABASE_URL: 'https://proje.test', SUPABASE_SECRET_KEYS: '{"default":"gizli"}' })[k] }, serve: (f) => { karsila = f; } };
   const gidenler = [];
   const asilFetch = globalThis.fetch;
   globalThis.fetch = async (adres, secenek) => {

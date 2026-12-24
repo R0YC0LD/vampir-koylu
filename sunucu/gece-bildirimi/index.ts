@@ -1,7 +1,7 @@
 // Gece başlayınca oyunculara içeriksiz bir Web Push gönderir. Metni telefon
 // kendisi yazar, bu yüzden bildirimde oda, isim ya da rol bulunmaz.
 const ADRES = Deno.env.get("SUPABASE_URL")!;
-const ANAHTAR = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const ANAHTAR = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")!).default;
 const SERVIS =
   /^https:\/\/(fcm\.googleapis\.com|[a-z0-9.-]+\.push\.services\.mozilla\.com|web\.push\.apple\.com|[a-z0-9.-]+\.notify\.windows\.com)\//;
 const EC = { name: "ECDSA", namedCurve: "P-256" };
@@ -13,7 +13,7 @@ const metinB64 = (nesne: unknown) => b64(new TextEncoder().encode(JSON.stringify
 async function rpc(ad: string, girdi: unknown) {
   const y = await fetch(`${ADRES}/rest/v1/rpc/${ad}`, {
     method: "POST",
-    headers: { apikey: ANAHTAR, Authorization: `Bearer ${ANAHTAR}`, "Content-Type": "application/json" },
+    headers: { apikey: ANAHTAR, "Content-Type": "application/json" },
     body: JSON.stringify(girdi),
   });
   if (!y.ok) throw new Error(`${ad}: ${y.status}`);

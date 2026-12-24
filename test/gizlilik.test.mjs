@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import { veritabaniAc } from './veritabani.mjs';
 import { kimlik, masa } from './masa.mjs';
 
-test('vampir sayısı kişi sayısına göre artar', async () => {
+test('otomatik vampir sayısı kişi ve rollere göre değişir', async () => {
   const { db } = await veritabaniAc();
-  for (const [n, b] of [[4, 1], [8, 1], [9, 2], [14, 2], [15, 3], [20, 3], [21, 4], [30, 5]]) {
-    const { rows } = await db.query('select oyun.vampir_sayisi($1::int) s', [n]);
-    assert.equal(rows[0].s, b, `${n} kişi`);
+  for (const [n, sade, rollu] of [[4, 1, 1], [5, 1, 1], [6, 1, 2], [9, 1, 2], [10, 2, 3], [14, 2, 4], [18, 3, 5], [28, 4, 8]]) {
+    const { rows: [r] } = await db.query(`select oyun.vampir_sayisi($1::int, oyun.varsayilan_ayar() || '{"hekim":false,"falci":false}') s,
+      oyun.vampir_sayisi($1::int, oyun.varsayilan_ayar()) r`, [n]);
+    assert.deepEqual([r.s, r.r], [sade, rollu], `${n} kişi`);
   }
 });
 
@@ -20,7 +21,7 @@ test('dört kişiden az oyuncuyla ve yönetici olmadan başlamaz', async () => {
 test('tablolara, iç işlevlere ve bildirim işlevlerine dışarıdan erişilemez', async () => {
   const m = await masa(4);
   for (const rol of ['anon', 'authenticated']) {
-    for (const t of ['oyuncu', 'hamle', 'soru', 'oda', 'profil', 'abonelik', 'vapid', 'bildirim']) {
+    for (const t of ['oyuncu', 'hamle', 'soru', 'gorus', 'oda', 'profil', 'abonelik', 'vapid', 'bildirim']) {
       await assert.rejects(m.db.transaction(async (x) => {
         await x.exec(`set local role ${rol}`);
         await x.query(`select * from oyun.${t}`);
@@ -36,7 +37,7 @@ test('tablolara, iç işlevlere ve bildirim işlevlerine dışarıdan erişileme
 });
 
 test('oyun boyunca kimse başkasının rolünü göremez, vampirler yalnızca ortaklarını görür', async () => {
-  const m = await masa(9);
+  const m = await masa(9, { ayar: { hekim: false, falci: false, vampir: 2 } });
   const { vampir, koylu } = await m.roller();
   assert.equal(vampir.length, 2);
   for (const faz of ['rol', 'aksam', 'gece']) {
@@ -54,7 +55,7 @@ test('oyun boyunca kimse başkasının rolünü göremez, vampirler yalnızca or
 });
 
 test('gece yanıtları iki rolde aynı alanlara ve aynı boya sahip', async () => {
-  const m = await masa(9);
+  const m = await masa(9, { ayar: { hekim: false, falci: false, vampir: 2 } });
   await m.atla(); await m.atla();
   const { vampir, koylu } = await m.roller();
   await m.tura(2);

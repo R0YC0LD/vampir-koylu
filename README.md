@@ -2,7 +2,9 @@
 
 Aynı odadaki arkadaşların kendi telefonlarından oynadığı vampir köylü. Google hesabıyla girilir, biri oda açar, diğerleri kodu yazar ya da QR okutur. Rolleri sunucu dağıtır, anlatıcı gerekmez. En az 4 kişi.
 
-Gece herkes aynı ekranı görür: bir işlem ve üstünde sayı yazan fotoğraflı kartlar. Köylü cevabın kartına, vampir kurbanının kartına dokunur.
+Gece herkes aynı ekranı görür: bir işlem ve üstünde sayı yazan fotoğraflı kartlar. Köylü cevabın kartına, vampir kurbanının, hekim koruyacağının, falcı falına bakacağının kartına dokunur. Avcı ve deli gece köylü gibi hesap yapar.
+
+Odayı açan rolleri, vampir sayısını, süreleri, işlem zorluğunu, oyların ve elenenin rolünün açıklanıp açıklanmayacağını lobide seçer. Vampir sayısı "otomatik" kaldığında kişi sayısına ve açık rollere göre belirlenir. Lobideki kazanma payı `js/denge.js` içindeki benzetimin tahminidir, gerçek oyunlardan ölçülmüş değildir.
 
 ## Bilgisayarda denemek
 
@@ -18,7 +20,7 @@ Gece herkes aynı ekranı görür: bir işlem ve üstünde sayı yazan fotoğraf
 
 ## Kurulum
 
-1. Supabase projesinde `sunucu/01-oyun.sql`, ardından `PROJE_REF` değiştirilmiş `sunucu/02-zamanlayici.sql` çalıştırılır.
-2. `sunucu/gece-bildirimi` işlevi JWT denetimi kapalı olarak yüklenir ve bir kez `{"kurulum": true}` ile çağrılır.
+1. Supabase projesinde `sunucu/01-oyun.sql`, ardından `PROJE_REF` ve `ACIK_ANAHTAR` doldurulmuş `sunucu/02-zamanlayici.sql` çalıştırılır.
+2. `sunucu/gece-bildirimi` işlevi yüklenir ve herkese açık anahtar `apikey` başlığında olacak şekilde bir kez `{"kurulum": true}` ile çağrılır.
 3. Supabase'de Google sağlayıcısı açılır, site adresi yönlendirme listesine eklenir.
 4. Proje adresi ve herkese açık anahtar `js/ayar.js` içine yazılır.

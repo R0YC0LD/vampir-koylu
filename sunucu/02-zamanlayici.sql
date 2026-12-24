@@ -1,4 +1,5 @@
--- PROJE_REF yerine Supabase proje kimliği yazılır.
+-- PROJE_REF yerine Supabase proje kimliği, ACIK_ANAHTAR yerine herkese açık
+-- (publishable) anahtar yazılır.
 create extension if not exists pg_cron;
 create extension if not exists pg_net;
 
@@ -8,7 +9,7 @@ begin
   perform net.http_post(
     url := 'https://PROJE_REF.supabase.co/functions/v1/gece-bildirimi',
     body := jsonb_build_object('id', new.id),
-    headers := '{"Content-Type": "application/json"}'::jsonb
+    headers := '{"Content-Type": "application/json", "apikey": "ACIK_ANAHTAR"}'::jsonb
   );
   return new;
 end $$;

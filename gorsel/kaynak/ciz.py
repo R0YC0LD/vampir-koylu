@@ -1,4 +1,4 @@
-"""Yazma kalıbı görsellerini çizer: köy sahnesi, kenar suyu, bohça, simge."""
+"""Yazma kalıbı görsellerini çizer: köy sahnesinin katmanları, kenar suyu, bohça, simge, rol portreleri."""
 import math
 import random
 import sys
@@ -7,6 +7,7 @@ from playwright.sync_api import sync_playwright
 
 CIKTI = Path(__file__).resolve().parent.parent
 G, Y = 1080, 1240
+ISIKLI = []
 
 
 def yaprak(x, y, boy, en, aci, dolgu, damar=None):
@@ -61,6 +62,8 @@ def ev(x, y, g, yk, ana, vurgu, bez, isik=()):
         py = t + (ust - t)*.2
         s += f'<rect x="{px-pw/2:.1f}" y="{py:.1f}" width="{pw:.1f}" height="{ph:.1f}" fill="{vurgu if i in isik else ana}"/>'
         s += f'<path d="M{px:.1f} {py+3:.1f}v{ph-6:.1f}M{px-pw/2+3:.1f} {py+ph*.45:.1f}h{pw-6:.1f}" stroke="{bez}" stroke-width="3"/>'
+        if i in isik:
+            ISIKLI.append([round(px - pw/2 + 3), round(py + 3), round(pw - 6), round(ph - 6)])
         if i:
             s += f'<path d="M{px-ara/2:.1f} {t+4}V{ust-4}" stroke="{ana}" stroke-width="4"/>'
     s += f'<path d="M{x-c} {ust}l{c} 16M{x+g+c} {ust}l{-c} 16" stroke="{ana}" stroke-width="6"/>'
@@ -96,23 +99,41 @@ def yukseklik(noktalar, x):
     return noktalar[-1][1]
 
 
-def koy(bez, ana, vurgu):
-    r = random.Random(12)
-    a, v = [], []
-    ay = (770, 300, 150)
+def katman(icerik, bez=None):
+    zemin = f'<rect width="{G}" height="{Y}" fill="{bez}"/>' if bez else ""
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{G}" height="{Y}" viewBox="0 0 {G} {Y}" fill="none">
+<filter id="k" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".045" numOctaves="3" seed="4"/>
+<feDisplacementMap in="SourceGraphic" scale="6" xChannelSelector="R" yChannelSelector="G" result="m"/>
+<feTurbulence type="fractalNoise" baseFrequency=".9 .5" numOctaves="2" seed="9"/>
+<feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.6 .86" result="n"/><feComposite in="m" in2="n" operator="out"/></filter>
+{zemin}<g filter="url(#k)">{icerik}</g></svg>'''
+
+
+AY = (770, 300, 150)
+
+
+def gok(bez, ana, vurgu):
+    a = []
     for sat in range(8):
         for sut in range(8):
             x, y = 50 + sut*160 + (sat % 2)*80, 50 + sat*92
-            if math.hypot(x-ay[0], y-ay[1]) < 235 or math.hypot(x-340, y-300) < 170:
+            if math.hypot(x-AY[0], y-AY[1]) < 235 or math.hypot(x-340, y-300) < 170:
                 continue
             a.append(cicek(x, y, 30, ana, vurgu, bez))
-    v.append(f'<circle cx="{ay[0]}" cy="{ay[1]}" r="{ay[2]}" fill="{vurgu}"/>')
-    for i in range(24):
-        a.append(yaprak(ay[0] + math.sin(i*math.pi/12)*166, ay[1] - math.cos(i*math.pi/12)*166, 34, 9, i*15, ana))
-    for k, (yy, w) in enumerate([(-84, 80), (-44, 168), (0, 210), (44, 180), (86, 96)]):
-        v.append(f'<path d="M{ay[0]-w/2+(k%2)*22} {ay[1]+yy}q{w/4} -16 {w/2} 0t{w/2} 0" stroke="{bez}" stroke-width="5" fill="none" stroke-dasharray="60 12"/>')
-    a.append(yarasa(340, 300, 128, ana))
+    return katman("".join(a), bez)
 
+
+def ay(bez, ana, vurgu):
+    v = [f'<circle cx="{AY[0]}" cy="{AY[1]}" r="{AY[2]}" fill="{vurgu}"/>']
+    for i in range(24):
+        v.append(yaprak(AY[0] + math.sin(i*math.pi/12)*166, AY[1] - math.cos(i*math.pi/12)*166, 34, 9, i*15, ana))
+    for k, (yy, w) in enumerate([(-84, 80), (-44, 168), (0, 210), (44, 180), (86, 96)]):
+        v.append(f'<path d="M{AY[0]-w/2+(k%2)*22} {AY[1]+yy}q{w/4} -16 {w/2} 0t{w/2} 0" stroke="{bez}" stroke-width="5" fill="none" stroke-dasharray="60 12"/>')
+    return katman("".join(v))
+
+
+def koy(bez, ana, vurgu):
+    a = []
     arka = [(-40, 760), (240, 650), (520, 745), (820, 640), (1120, 730)]
     a.append(tepe(arka, ana))
     for sat in range(5):
@@ -141,15 +162,7 @@ def koy(bez, ana, vurgu):
             x = i*48 + (sat % 2)*24
             y = 1112 + sat*40
             a.append(yaprak(x, y, 26, 7, 28, bez) + yaprak(x, y, 26, 7, -28, vurgu if (i + sat) % 3 == 0 else bez))
-    leke = "".join(f'<circle cx="{r.uniform(0, G):.0f}" cy="{r.uniform(0, Y):.0f}" r="{r.uniform(.8, 2.6):.1f}"/>' for _ in range(900))
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{G}" height="{Y}" viewBox="0 0 {G} {Y}" fill="none">
-<filter id="k" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".045" numOctaves="3" seed="4"/>
-<feDisplacementMap in="SourceGraphic" scale="6" xChannelSelector="R" yChannelSelector="G"/></filter>
-<filter id="d" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".9 .5" numOctaves="2" seed="9"/>
-<feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -5.5 3.1"/><feComposite in="SourceGraphic" operator="in"/></filter>
-<rect width="{G}" height="{Y}" fill="{bez}"/>
-<g filter="url(#k)"><g transform="translate(3 2)">{"".join(v)}</g>{"".join(a)}</g>
-<g fill="{bez}">{leke}</g><g opacity=".18" filter="url(#d)"><rect width="{G}" height="{Y}" fill="{bez}"/></g></svg>'''
+    return katman("".join(a))
 
 
 def kenarsuyu(ana, vurgu, bez):
@@ -192,16 +205,49 @@ def main():
             s.set_content(f"<style>*{{margin:0}}svg{{display:block;width:{g}px;height:{y}px}}</style>{kaynak}")
             s.screenshot(path=str(CIKTI / ad), omit_background=saydam)
 
-        bas(koy(*GUNDUZ), "koy-gunduz.png", G, Y)
-        bas(koy(*GECE), "koy-gece.png", G, Y)
+        for ad, renk in (("gunduz", GUNDUZ), ("gece", GECE)):
+            ISIKLI.clear()
+            bas(gok(*renk), f"gok-{ad}.png", G, Y)
+            bas(ay(*renk), f"ay-{ad}.png", G, Y, True)
+            bas(koy(*renk), f"koy-{ad}.png", G, Y, True)
         for b in (192, 512):
             bas(simge(*GUNDUZ), f"simge-{b}.png", b, b)
         bas(rozet, "rozet.png", 96, 96, True)
         t.close()
     from PIL import Image
-    for ad in ("koy-gunduz", "koy-gece"):
-        Image.open(CIKTI / f"{ad}.png").convert("RGB").save(CIKTI / f"{ad}.webp", quality=74, method=6)
-        (CIKTI / f"{ad}.png").unlink()
+    for ad in ("gunduz", "gece"):
+        for k in ("gok", "ay", "koy"):
+            r = Image.open(CIKTI / f"{k}-{ad}.png")
+            if k == "ay":
+                r = r.crop((560, 90, 980, 510))
+            r.save(CIKTI / f"{k}-{ad}.webp", quality=70, alpha_quality=45, method=6)
+            (CIKTI / f"{k}-{ad}.png").unlink()
+    portreler()
+    print("ışıklı pencereler:", ISIKLI)
+
+
+def portreler():
+    """roller-asil.png altı portrelik tek tabakadır. Kumaş dokusu atılır, üç renk oyunun paletine çekilir."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+    t = Image.open(Path(__file__).parent / "roller-asil.png").convert("RGB")
+    g, y = t.size
+    sutun, satir = (0, .319, .661, 1), (0, .503, 1)
+    for i, ad in enumerate(("vampir", "koylu", "hekim", "falci", "avci", "deli")):
+        sx, sy = i % 3, i // 3
+        k = t.crop((int(sutun[sx]*g), int(satir[sy]*y), int(sutun[sx+1]*g), int(satir[sy+1]*y))).filter(ImageFilter.GaussianBlur(1.2))
+        p = np.asarray(k).astype(float)
+        renk = np.array([[int(c[j:j+2], 16) for j in (1, 3, 5)] for c in ("#D0CDBE", "#26302B", "#7D2F49")], float)
+        uzak = np.stack([((p - c)**2).sum(-1) for c in renk], -1)
+        pay = np.exp(-(uzak - uzak.min(-1, keepdims=True)) / 900)
+        pay /= pay.sum(-1, keepdims=True)
+        for ton, palet in (("gunduz", GUNDUZ), ("gece", ("#262D2A", "#6F776E", "#858B80"))):
+            hedef = np.array([[int(c[j:j+2], 16) for j in (1, 3, 5)] for c in palet], float)
+            r = Image.fromarray((pay @ hedef).round().astype("uint8"))
+            b = max(r.size)
+            kare = Image.new("RGB", (b, b), palet[0])
+            kare.paste(r, ((b - r.width) // 2, b - r.height))
+            kare.resize((320, 320), Image.LANCZOS).save(CIKTI / f"rol-{ad}-{ton}.webp", quality=80, method=6)
 
 
 if __name__ == "__main__":

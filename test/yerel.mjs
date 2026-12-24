@@ -42,7 +42,7 @@ export async function sunucuAc(port) {
   // Denemede bekleme fazları kısalır, gece turları ve oylama gerçek süresinde kalır.
   if (process.env.HIZLI) {
     const f = await v.db.query("select pg_get_functiondef('oyun.faza_gec'::regproc) f");
-    await v.db.exec(f.rows[0].f.replaceAll('p_sn', "(case when p_faz in ('rol', 'gece', 'tartisma', 'oylama') then $3 else 5 end)")
+    await v.db.exec(f.rows[0].f.replaceAll('p_sn', "(case when p_faz in ('rol', 'gece', 'tartisma', 'oylama') then $3 when p_faz = 'sonuc' then 9 else 5 end)")
       .replace(/\(p_oda uuid.*?\)\s+RETURNS/s, '(p_oda uuid, p_faz text, p_sn integer) RETURNS'));
   }
   const tik = setInterval(() => v.db.exec('select oyun.vadesi_gelenler()'), 5000);

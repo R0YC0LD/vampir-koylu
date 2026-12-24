@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { kimlik, masa } from './masa.mjs';
 
-test('işlemler doğru, sayılar farklı, kişi kendi kartını görmez', async () => {
-  const m = await masa(30);
+for (const islem of ['kolay', 'orta', 'zor']) test(`işlemler doğru, sayılar farklı, kişi kendi kartını görmez: ${islem}`, async () => {
+  const m = await masa(30, { ayar: { islem } });
   await m.atla(); await m.atla();
   const { rows } = await m.db.query('select * from oyun.soru');
   assert.equal(rows.length, 90);
   for (const s of rows) {
-    const sonuc = s.islem === '+' ? s.a + s.b : s.a - s.b;
+    const sonuc = { '+': s.a + s.b, '−': s.a - s.b, '×': s.a * s.b }[s.islem];
     assert.ok(sonuc > 0);
     assert.equal(s.kartlar.find((x) => x.id === s.dogru).sayi, sonuc);
     assert.equal(new Set(s.kartlar.map((x) => x.sayi)).size, 29);
@@ -17,7 +17,7 @@ test('işlemler doğru, sayılar farklı, kişi kendi kartını görmez', async 
 });
 
 test('vampirlerin son seçimi sayılır, köylünün dokunuşu kimseyi öldürmez', async () => {
-  const m = await masa(9);
+  const m = await masa(9, { ayar: { hekim: false, falci: false, vampir: 2 } });
   const { vampir, koylu } = await m.roller();
   await m.atla(); await m.atla();
   let d = await m.durum(vampir[0]);
@@ -28,7 +28,7 @@ test('vampirlerin son seçimi sayılır, köylünün dokunuşu kimseyi öldürme
   d = await m.durum(vampir[0]);
   assert.equal(d.tur, 2);
   assert.match(d.soru.onceki, /^Önceki tur: Kişi \d+ 1, Kişi \d+ 1$/);
-  assert.match((await m.durum(koylu[5])).soru.onceki, /^Önceki tur: \d+ [+−] \d+ = \d+$/);
+  assert.match((await m.durum(koylu[5])).soru.onceki, /^Önceki tur: \d+ [+−×] \d+ = \d+$/);
   await m.sec(vampir[0], d, koylu[1]);
   await m.sec(vampir[1], d, vampir[0]);
   await m.atla();

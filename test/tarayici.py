@@ -58,6 +58,24 @@ try:
         ilk.wait_for_function(f"document.querySelectorAll('.kisiler li').length === {N}")
         cek(ilk, "03-lobi")
         cek(s[1], "04-lobi-katilan")
+        ilk.click("summary:has-text('Roller')")
+        if N >= 8:
+            for ad in ("Avcı", "Deli"):
+                ilk.click(f"[role=switch][aria-label='{ad}']")
+                ilk.wait_for_selector(f"[role=switch][aria-label='{ad}'][aria-checked=true]")
+        ilk.wait_for_selector(".denge", timeout=20000)
+        ilk.screenshot(path=str(CIKTI / f"{N}-03b-roller.png"), full_page=True)
+        ilk.click("summary:has-text('Roller')")
+        ilk.click("summary:has-text('Süreler')")
+        ilk.select_option("select[aria-label='Oylama']", label="50 saniye")
+        s[1].click("summary:has-text('Süreler')")
+        s[1].wait_for_function("[...document.querySelectorAll('.kurallar dd')].some(x => x.textContent === '50 saniye')", timeout=8000)
+        assert s[1].locator("select[aria-label='Oylama']").count() == 0
+        ilk.screenshot(path=str(CIKTI / f"{N}-03c-kurallar.png"), full_page=True)
+        for g_, y_ in ((768, 1024), (1280, 800)):
+            ilk.set_viewport_size({"width": g_, "height": y_})
+            cek(ilk, f"03d-lobi-{g_}")
+        ilk.set_viewport_size(boy["viewport"])
         ilk.click("text=Oyunu başlat")
         for x in s:
             x.wait_for_selector(".rol")
@@ -69,10 +87,17 @@ try:
             x.mouse.down()
             rol[x] = x.locator(".bohca .acik strong").inner_text()
         vampir = [x for x in s if rol[x] == "Vampirsin"]
-        koylu = [x for x in s if rol[x] == "Köylüsün"]
-        assert len(vampir) == 1 + max(N - 3, 0) // 6, rol.values()
+        bul = lambda ad: next((x for x in s if rol[x] == ad), None)
+        hekim, falci, avci, deli = map(bul, ("Hekimsin", "Falcısın", "Avcısın", "Delisin"))
+        sade = [x for x in s if rol[x] == "Köylüsün"]
+        koylu = [x for x in s if x not in vampir + [hekim, falci]]
+        assert hekim and falci and (N < 8 or (avci and deli)), rol.values()
+        assert len(vampir) == (N // 3 if N >= 8 else (2 * N + 2) // 7), rol.values()
+        for x, ad in ((hekim, "hekim"), (falci, "falci"), (avci, "avci"), (deli, "deli")):
+            if x:
+                cek(x, f"06b-rol-{ad}")
         cek(vampir[0], "06-rol-vampir")
-        cek(koylu[0], "07-rol-koylu")
+        cek(sade[0], "07-rol-koylu")
         for x in s:
             x.mouse.up()
         assert not ilk.locator(".bohca .acik").is_visible()
@@ -81,29 +106,26 @@ try:
         cek(ilk, "08-aksam")
         for x in s:
             x.wait_for_selector(".gece", timeout=15000)
-        kurban = koylu[1].evaluate("new URLSearchParams(location.search).get('kisi')")
-        adlar = koylu[2].evaluate("[...document.querySelectorAll('.kart')].map(k => k.querySelector('.ad').textContent)")
+        kendi_adi = "async () => { const d = await (await import('/js/sunucu.js')).cagir('durum', {p_kod: localStorage.oda}); return d.oyuncular.find(o => o.id === d.ben.id).ad }"
+        hedef = sade[1].evaluate(kendi_adi)
+        kendi = vampir[0].evaluate(kendi_adi)
         for tur in (1, 2, 3):
             for x in s:
                 x.wait_for_function(f"document.querySelector('.gece .ust')?.textContent.includes('Tur {tur}/3')", timeout=25000)
-            if tur == 1:
-                hedef = vampir[0].evaluate("""ortak => [...document.querySelectorAll('.kart .ad')].map(a => a.textContent)[0]""")
-                if len(vampir) > 1:
-                    ortaklar = vampir[0].evaluate("async () => (await (await import('/js/sunucu.js')).cagir('durum', {p_kod: localStorage.oda})).ben.ortaklar.map(i => Number(i.slice(-3)))")
-                    tum = vampir[0].evaluate("async () => (await (await import('/js/sunucu.js')).cagir('durum', {p_kod: localStorage.oda})).oyuncular")
-                    yasak = {o["ad"] for o in tum if int(o["id"][-3:]) in ortaklar}
-                    hedef = next(a for a in vampir[0].locator(".kart .ad").all_text_contents() if a not in yasak)
-            for x in vampir:
-                x.locator(".kart", has=x.get_by_text(hedef, exact=True)).click()
+            for x, ad in [(v, hedef) for v in vampir] + [(hekim, kendi), (falci, kendi)]:
+                x.locator(".kart", has=x.get_by_text(ad, exact=True)).click()
             for x in koylu:
                 a, isl, b = x.text_content(".islem").split()
-                sonuc = int(a) + int(b) if isl == "+" else int(a) - int(b)
+                sonuc = {"+": int(a) + int(b), "−": int(a) - int(b)}[isl]
                 x.locator(".kart", has=x.locator(".no", has_text=str(sonuc)).filter(has_text=str(sonuc))).first.click()
             if tur == 2:
                 cek(vampir[0], "09-gece-vampir")
                 cek(koylu[0], "10-gece-koylu")
+                cek(hekim, "10b-gece-hekim")
+                cek(falci, "10c-gece-falci")
         for x in s:
             x.wait_for_selector(".haber", timeout=25000)
+        ilk.wait_for_timeout(1600)
         cek(ilk, "11-sabah")
         assert hedef in ilk.text_content(".haber h1"), (hedef, ilk.text_content(".haber h1"))
         for x in s:
@@ -113,11 +135,18 @@ try:
         cek(sag[0], "12-tartisma")
         olu = next(x for x in s if x not in sag)
         cek(olu, "13-tartisma-elenen")
+        falci.locator(".bohca").scroll_into_view_if_needed()
+        k = falci.locator(".bohca").bounding_box()
+        falci.mouse.move(k["x"] + 50, k["y"] + 20)
+        falci.mouse.down()
+        notu = falci.locator(".bohca .acik").inner_text()
+        assert f"{kendi}: vampir" in notu, (kendi, notu, falci.evaluate("async () => (await (await import('/js/sunucu.js')).cagir('durum', {p_kod: localStorage.oda})).ben"))
+        cek(falci, "12b-falci-notu")
+        falci.mouse.up()
         for x in sag[: (N - 1) // 2 + 1]:
             x.click("text=Oylamaya geç")
         for x in s:
             x.wait_for_selector(".oylama", timeout=10000)
-        kendi = vampir[0].evaluate("async () => { const d = await (await import('/js/sunucu.js')).cagir('durum', {p_kod: localStorage.oda}); return d.oyuncular.find(o => o.id === d.ben.id).ad }")
         for i, x in enumerate(sag):
             if x is vampir[0]:
                 x.click("text=Boş oy")
@@ -128,10 +157,12 @@ try:
             x.click("text=Oyumu ver")
         for x in s:
             x.wait_for_selector(".haber", timeout=10000)
+        ilk.wait_for_timeout(700 + min(N * 260, 3600) + 300)
         cek(ilk, "15-sonuc")
-        assert "Vampirdi" in ilk.text_content(".haber")
+        assert "Rolü: Vampir" in ilk.text_content(".haber")
         if len(vampir) == 1:
             ilk.wait_for_selector(".bitti", timeout=20000)
+            ilk.wait_for_timeout(2600)
             cek(ilk, "16-bitti")
             ilk.click("text=Aynı kişilerle yeniden")
             ilk.wait_for_selector(".lobi")

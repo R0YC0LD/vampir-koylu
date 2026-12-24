@@ -1,13 +1,20 @@
+import { ayarDegeri, ayarYaz } from './tercih.js';
+
+const DUZEY = { kisik: 0.35, orta: 0.75, yuksek: 1.2 };
 let ortam;
 let cikis;
-let acik = localStorage.getItem('ses') !== 'kapali';
+let ana;
 
-export const sesAcik = () => acik;
+export const sesAcik = () => ayarDegeri('ses') === 'acik';
+
+export function duzeyiUygula() {
+  ana?.gain.setTargetAtTime(sesAcik() ? DUZEY[ayarDegeri('duzey')] : 0, ortam.currentTime, 0.05);
+}
 
 export function sesiDegistir() {
-  acik = !acik;
-  localStorage.setItem('ses', acik ? 'acik' : 'kapali');
-  if (acik) { uyandir(); tahta(); }
+  ayarYaz('ses', sesAcik() ? 'kapali' : 'acik');
+  duzeyiUygula();
+  if (sesAcik()) { uyandir(); tahta(); }
 }
 
 // Tarayıcı, ilk dokunuştan önce ses çalmaya izin vermez.
@@ -15,12 +22,15 @@ export function uyandir() {
   if (!ortam) {
     ortam = new AudioContext();
     cikis = ortam.createDynamicsCompressor();
-    cikis.connect(ortam.destination);
+    ana = ortam.createGain();
+    ana.gain.value = 0;
+    cikis.connect(ana).connect(ortam.destination);
+    duzeyiUygula();
   }
   if (ortam.state !== 'running') ortam.resume();
 }
 
-const calinir = () => acik && ortam?.state === 'running';
+const calinir = () => sesAcik() && ortam?.state === 'running';
 
 function gurultu(sure) {
   const t = ortam.createBuffer(1, ortam.sampleRate * sure, ortam.sampleRate);
@@ -126,4 +136,82 @@ export function ezgi() {
     telVur(an, frekans);
     an += sure;
   }
+}
+
+export function kalp() {
+  if (!calinir()) return;
+  const an = ortam.currentTime;
+  davulVur(an, 0.4);
+  davulVur(an + 0.2, 0.25);
+}
+
+// Ortam sesi: gündüz hafif rüzgâr, gece rüzgâr ve cırcır böcekleri. Herkeste aynıdır.
+let ortamSesi = null;
+
+function ruzgar(cikisa, guc) {
+  const n = gurultu(4);
+  n.loop = true;
+  const f = suz(n, 'bandpass', 420, 0.6);
+  const g = ortam.createGain();
+  g.gain.value = guc;
+  const dalga = ortam.createOscillator();
+  dalga.frequency.value = 0.11;
+  const derinlik = ortam.createGain();
+  derinlik.gain.value = guc * 0.6;
+  dalga.connect(derinlik).connect(g.gain);
+  f.connect(g).connect(cikisa);
+  n.start(); dalga.start();
+  return [n, dalga];
+}
+
+function circir(cikisa, frekans, yer) {
+  const o = ortam.createOscillator();
+  o.frequency.value = frekans;
+  const g = ortam.createGain();
+  g.gain.value = 0;
+  const p = ortam.createStereoPanner();
+  p.pan.value = yer;
+  o.connect(g).connect(p).connect(cikisa);
+  o.start();
+  let sonraki = ortam.currentTime + Math.random();
+  const kur = () => {
+    while (sonraki < ortam.currentTime + 2) {
+      const vurus = 3 + Math.floor(Math.random() * 2);
+      for (let i = 0; i < vurus; i++) {
+        const an = sonraki + i * 0.045;
+        g.gain.setValueAtTime(0, an);
+        g.gain.linearRampToValueAtTime(0.022, an + 0.008);
+        g.gain.linearRampToValueAtTime(0, an + 0.032);
+      }
+      sonraki += 0.55 + Math.random() * 0.7;
+    }
+  };
+  kur();
+  return { o, zaman: setInterval(kur, 900) };
+}
+
+export function ortamiAyarla(zaman) {
+  const istenen = calinir() && ayarDegeri('ortam') === 'acik' ? zaman : null;
+  if ((ortamSesi?.zaman ?? null) === istenen) return;
+  if (ortamSesi) {
+    const { g, kaynaklar, zamanlayicilar } = ortamSesi;
+    g.gain.setTargetAtTime(0, ortam.currentTime, 0.4);
+    zamanlayicilar.forEach(clearInterval);
+    kaynaklar.forEach((k) => k.stop(ortam.currentTime + 2));
+    ortamSesi = null;
+  }
+  if (!istenen) return;
+  const g = ortam.createGain();
+  g.gain.value = 0;
+  g.gain.setTargetAtTime(1, ortam.currentTime, 1.2);
+  g.connect(cikis);
+  const kaynaklar = ruzgar(g, istenen === 'gece' ? 0.05 : 0.025);
+  const zamanlayicilar = [];
+  if (istenen === 'gece') {
+    for (const [f, yer] of [[4150, -0.6], [4480, 0.5], [3920, 0.1]]) {
+      const b = circir(g, f, yer);
+      kaynaklar.push(b.o); zamanlayicilar.push(b.zaman);
+    }
+  }
+  ortamSesi = { zaman: istenen, g, kaynaklar, zamanlayicilar };
 }

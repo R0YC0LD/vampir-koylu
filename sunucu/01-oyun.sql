@@ -20,6 +20,7 @@ create table oyun.oda (
   sure_sn int,
   bitis timestamptz,
   haber jsonb not null default '{}',
+  ayar jsonb not null default '{}',
   kazanan text,
   hareket timestamptz not null default now()
 );
@@ -61,6 +62,16 @@ create table oyun.soru (
   primary key (oda_id, el, gece, tur, kisi)
 );
 
+create table oyun.gorus (
+  oda_id uuid not null references oyun.oda(id) on delete cascade,
+  el int not null,
+  gece int not null,
+  kisi uuid not null,
+  hedef uuid not null,
+  vampir boolean not null,
+  primary key (oda_id, el, gece, kisi)
+);
+
 create table oyun.abonelik (
   adres text primary key,
   kisi uuid not null references oyun.profil(id) on delete cascade
@@ -84,14 +95,41 @@ alter table oyun.oda enable row level security;
 alter table oyun.oyuncu enable row level security;
 alter table oyun.hamle enable row level security;
 alter table oyun.soru enable row level security;
+alter table oyun.gorus enable row level security;
 alter table oyun.abonelik enable row level security;
 alter table oyun.bildirim enable row level security;
 alter table oyun.vapid enable row level security;
 
 
-create function oyun.vampir_sayisi(n int) returns int
+create function oyun.varsayilan_ayar() returns jsonb
 language sql immutable set search_path = '' as $$
-  select 1 + greatest(n - 3, 0) / 6
+  select '{"vampir": 0, "hekim": true, "falci": true, "avci": false, "deli": false,
+           "tartisma_sn": 0, "tur_sn": 0, "oylama_sn": 35, "islem": "orta",
+           "acik_oy": true, "rol_ac": true}'::jsonb
+$$;
+
+create function oyun.rolleri(a jsonb) returns text[]
+language sql immutable set search_path = '' as $$
+  select coalesce(array_agg(r), '{}') from unnest(array['hekim', 'falci', 'avci', 'deli']) r
+   where (a->>r)::boolean
+$$;
+
+-- Sıfır "otomatik" demektir. Bölenler js/denge.js benzetiminden gelir: hekim,
+-- falcı ve avcı köyü güçlendirdiği için onlar varken vampir oranı yükselir.
+create function oyun.vampir_sayisi(n int, a jsonb) returns int
+language sql immutable set search_path = '' as $$
+  select case when (a->>'vampir')::int > 0 then (a->>'vampir')::int else
+    least(greatest(n - 1, 2) / 2, greatest(1, case
+      when (a->>'hekim')::boolean and (a->>'falci')::boolean and (a->>'avci')::boolean then n / 3
+      when (a->>'hekim')::boolean and (a->>'falci')::boolean then (2 * n + 2) / 7
+      when (a->>'falci')::boolean or (a->>'avci')::boolean then (n + 2) / 6
+      else (n + 6) / 8 end)) end
+$$;
+
+create function oyun.kadro_uygun(n int, a jsonb) returns boolean
+language sql immutable set search_path = '' as $$
+  select n >= 4 and v * 2 < n and v + cardinality(oyun.rolleri(a)) <= n
+    from (select oyun.vampir_sayisi(n, a) v) q
 $$;
 
 create function oyun.kimim() returns uuid
@@ -134,7 +172,7 @@ create function oyun.kazanan_bul(p_oda uuid) returns text
 language sql stable set search_path = '' as $$
   select case
     when count(*) filter (where rol = 'vampir') = 0 then 'koy'
-    when count(*) filter (where rol = 'vampir') >= count(*) filter (where rol = 'koylu') then 'vampir'
+    when count(*) filter (where rol = 'vampir') >= count(*) filter (where rol <> 'vampir') then 'vampir'
   end
   from oyun.oyuncu where oda_id = p_oda and canli
 $$;
@@ -158,19 +196,34 @@ declare
   hedefler uuid[];
   sayilar int[];
   n int;
+  zorluk text;
 begin
   select * into o from oyun.oda where id = p_oda;
+  zorluk := o.ayar->>'islem';
   for k in select kisi from oyun.oyuncu where oda_id = p_oda and rol is not null loop
     for t in 1..3 loop
       select array_agg(kisi order by gen_random_uuid()) into hedefler
         from oyun.oyuncu where oda_id = p_oda and canli and kisi <> k.kisi;
       n := cardinality(hedefler);
-      if random() < 0.5 then
+      if zorluk = 'zor' and random() < 0.4 then
+        isl := '×';
+        x := 3 + floor(random() * 7); y := 6 + floor(random() * 7); s := x * y;
+      elsif random() < 0.5 then
         isl := '+';
-        x := 11 + floor(random() * 50); y := 5 + floor(random() * 34); s := x + y;
+        if zorluk = 'kolay' then
+          x := 3 + floor(random() * 15); y := 2 + floor(random() * 8);
+        else
+          x := 11 + floor(random() * 50); y := 5 + floor(random() * 34);
+        end if;
+        s := x + y;
       else
-        isl := '-';
-        x := 30 + floor(random() * 69); y := 5 + floor(random() * 21); s := x - y;
+        isl := '−';
+        if zorluk = 'kolay' then
+          x := 11 + floor(random() * 9); y := 2 + floor(random() * 8);
+        else
+          x := 30 + floor(random() * 69); y := 5 + floor(random() * 21);
+        end if;
+        s := x - y;
       end if;
       select array_agg(v order by gen_random_uuid()) into sayilar from (
         select v from generate_series(greatest(1, s - n - 6), s + n + 6) v
@@ -192,34 +245,56 @@ begin
   select count(*) into n from oyun.oyuncu where oda_id = p_oda and canli;
   update oyun.oda
      set gece = gece + 1, haber = '{}',
-         tur_sn = case when n <= 12 then 12 when n <= 20 then 15 else 18 end
+         tur_sn = case when (ayar->>'tur_sn')::int > 0 then (ayar->>'tur_sn')::int
+                       when n <= 12 then 12 when n <= 20 then 15 else 18 end
    where id = p_oda;
   perform oyun.sorulari_hazirla(p_oda);
   perform oyun.faza_gec(p_oda, 'aksam', 8);
   insert into oyun.bildirim (oda_id) values (p_oda);
 end $$;
 
+-- Bir roldeki canlı oyuncuların bu geceki son geçerli seçimleri.
+create function oyun.gece_secimleri(o oyun.oda, p_rol text) returns table (kisi uuid, hedef uuid)
+language sql stable set search_path = '' as $$
+  select distinct on (h.kisi) h.kisi, h.hedef
+    from oyun.hamle h
+    join oyun.oyuncu k on k.oda_id = h.oda_id and k.kisi = h.kisi and k.canli and k.rol = p_rol
+    join oyun.oyuncu c on c.oda_id = h.oda_id and c.kisi = h.hedef and c.canli
+                      and (p_rol <> 'vampir' or c.rol <> 'vampir')
+   where h.oda_id = o.id and h.el = o.el and h.gece = o.gece and h.faz = 'gece'
+   order by h.kisi, h.tur desc
+$$;
+
 create function oyun.geceyi_coz(p_oda uuid) returns void
 language plpgsql set search_path = '' as $$
 declare
   o oyun.oda;
   kurban uuid;
+  avlanan uuid;
 begin
   select * into o from oyun.oda where id = p_oda;
-  select hedef into kurban from (
-    select distinct on (h.kisi) h.kisi, h.hedef
-      from oyun.hamle h
-      join oyun.oyuncu v on v.oda_id = h.oda_id and v.kisi = h.kisi and v.canli and v.rol = 'vampir'
-      join oyun.oyuncu c on c.oda_id = h.oda_id and c.kisi = h.hedef and c.canli and c.rol = 'koylu'
-     where h.oda_id = p_oda and h.el = o.el and h.gece = o.gece and h.faz = 'gece'
-     order by h.kisi, h.tur desc
-  ) son
-  group by hedef order by count(*) desc, gen_random_uuid() limit 1;
+
+  insert into oyun.gorus (oda_id, el, gece, kisi, hedef, vampir)
+  select p_oda, o.el, o.gece, f.kisi, f.hedef, c.rol = 'vampir'
+    from oyun.gece_secimleri(o, 'falci') f
+    join oyun.oyuncu c on c.oda_id = p_oda and c.kisi = f.hedef;
+
+  select hedef into kurban from oyun.gece_secimleri(o, 'vampir')
+   group by hedef order by count(*) desc, gen_random_uuid() limit 1;
+
+  if kurban in (select hedef from oyun.gece_secimleri(o, 'hekim')) then
+    kurban := null;
+  end if;
 
   if kurban is not null then
-    update oyun.oyuncu set canli = false, neden = 'gece' where oda_id = p_oda and kisi = kurban;
+    if (select rol from oyun.oyuncu where oda_id = p_oda and kisi = kurban) = 'avci' then
+      select kisi into avlanan from oyun.gece_secimleri(o, 'vampir')
+       where hedef = kurban order by gen_random_uuid() limit 1;
+    end if;
+    update oyun.oyuncu set canli = false, neden = 'gece'
+     where oda_id = p_oda and kisi in (kurban, avlanan);
   end if;
-  update oyun.oda set haber = jsonb_build_object('kurban', kurban) where id = p_oda;
+  update oyun.oda set haber = jsonb_build_object('kurban', kurban, 'avlanan', avlanan) where id = p_oda;
 end $$;
 
 create function oyun.oylari_say(p_oda uuid) returns void
@@ -254,7 +329,8 @@ begin
   end if;
 
   update oyun.oda
-     set haber = jsonb_build_object('giden', giden, 'oylar', oylar,
+     set haber = jsonb_build_object('giden', giden,
+           'oylar', case when (o.ayar->>'acik_oy')::boolean then oylar else '[]' end,
            'sebep', case when giden is not null then 'gitti'
                          when en_cok is null or bos >= en_cok then 'bos' else 'esit' end)
    where id = p_oda;
@@ -286,17 +362,20 @@ begin
     perform oyun.geceyi_coz(p_oda);
     perform oyun.faza_gec(p_oda, 'sabah', 10);
   elsif o.faz = 'tartisma' then
-    perform oyun.faza_gec(p_oda, 'oylama', 35);
+    perform oyun.faza_gec(p_oda, 'oylama', (o.ayar->>'oylama_sn')::int);
   elsif o.faz = 'oylama' then
     perform oyun.oylari_say(p_oda);
     perform oyun.faza_gec(p_oda, 'sonuc', 12);
   elsif o.faz in ('sabah', 'sonuc') then
-    k := oyun.kazanan_bul(p_oda);
+    k := case when o.faz = 'sonuc' and exists (
+                select 1 from oyun.oyuncu where oda_id = p_oda and kisi = (o.haber->>'giden')::uuid and rol = 'deli')
+              then 'deli' else oyun.kazanan_bul(p_oda) end;
     if k is not null then
       perform oyun.bitir(p_oda, k);
     elsif o.faz = 'sabah' then
       select count(*) into n from oyun.oyuncu where oda_id = p_oda and canli;
-      perform oyun.faza_gec(p_oda, 'tartisma', least(60 + 10 * n, 240));
+      perform oyun.faza_gec(p_oda, 'tartisma', case when (o.ayar->>'tartisma_sn')::int > 0
+        then (o.ayar->>'tartisma_sn')::int else least(60 + 10 * n, 240) end);
     else
       perform oyun.geceyi_cagir(p_oda);
     end if;
@@ -386,7 +465,7 @@ begin
   loop
     select string_agg(substr(harfler, 1 + get_byte(uuid_send(gen_random_uuid()), 0) % 21, 1), '')
       into yeni from generate_series(1, 5);
-    insert into oyun.oda (kod, yonetici) values (yeni, ben)
+    insert into oyun.oda (kod, yonetici, ayar) values (yeni, ben, oyun.varsayilan_ayar())
       on conflict (kod) do nothing returning id into oda;
     exit when oda is not null;
   end loop;
@@ -426,11 +505,37 @@ begin
   perform oyun.cikar(o, p_kisi);
 end $$;
 
+create function public.ayar_yaz(p_kod text, p_ayar jsonb) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  o oyun.oda := oyun.odam(p_kod);
+  yeni jsonb;
+begin
+  if o.yonetici <> oyun.kimim() then
+    raise exception 'yetki_yok';
+  end if;
+  if o.faz <> 'lobi' then
+    return;
+  end if;
+  select o.ayar || coalesce(jsonb_object_agg(k, v), '{}') into yeni from jsonb_each(p_ayar) e(k, v)
+   where case
+     when k = 'vampir' then v in ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10')
+     when k in ('hekim', 'falci', 'avci', 'deli', 'acik_oy', 'rol_ac') then jsonb_typeof(v) = 'boolean'
+     when k = 'tartisma_sn' then v in ('0', '60', '120', '180', '300')
+     when k = 'tur_sn' then v in ('0', '8', '12', '16', '20')
+     when k = 'oylama_sn' then v in ('20', '35', '50', '75')
+     when k = 'islem' then v in ('"kolay"', '"orta"', '"zor"')
+     else false end;
+  update oyun.oda set ayar = yeni, hareket = clock_timestamp() where id = o.id;
+end $$;
+
 create function public.oyunu_baslat(p_kod text) returns void
 language plpgsql security definer set search_path = '' as $$
 declare
   o oyun.oda := oyun.odam(p_kod);
   n int;
+  v int;
+  r text[];
 begin
   if o.yonetici <> oyun.kimim() then
     raise exception 'yetki_yok';
@@ -442,12 +547,18 @@ begin
   if n < 4 then
     raise exception 'az_kisi';
   end if;
+  if not oyun.kadro_uygun(n, o.ayar) then
+    raise exception 'kadro_dar';
+  end if;
+  v := oyun.vampir_sayisi(n, o.ayar);
+  r := oyun.rolleri(o.ayar);
   delete from oyun.hamle where oda_id = o.id;
   delete from oyun.soru where oda_id = o.id;
+  delete from oyun.gorus where oda_id = o.id;
   update oyun.oyuncu p
      set canli = true, neden = null,
-         rol = case when q.r <= oyun.vampir_sayisi(n) then 'vampir' else 'koylu' end
-    from (select kisi, row_number() over (order by gen_random_uuid()) r
+         rol = case when q.no <= v then 'vampir' else coalesce(r[q.no - v], 'koylu') end
+    from (select kisi, (row_number() over (order by gen_random_uuid()))::int no
             from oyun.oyuncu where oda_id = o.id) q
    where p.oda_id = o.id and p.kisi = q.kisi;
   update oyun.oda set el = el + 1, gece = 0, haber = '{}', kazanan = null where id = o.id;
@@ -538,6 +649,7 @@ declare
   gorunen_adlar jsonb;
   cevap jsonb;
   acik boolean;
+  kadro int;
 begin
   if o.bitis <= clock_timestamp() then
     perform oyun.ilerlet(o.id);
@@ -555,6 +667,7 @@ begin
   select * into ben from oyun.oyuncu where oda_id = o.id and kisi = oyun.kimim();
   simdi := clock_timestamp();
   acik := o.faz = 'bitti';
+  select count(*) into kadro from oyun.oyuncu where oda_id = o.id and (o.faz = 'lobi' or rol is not null);
 
   select jsonb_object_agg(kisi, case when r = 1 then ad else r || '. ' || ad end) into gorunen_adlar from (
     select p.kisi, f.ad, row_number() over (partition by f.ad order by p.sira) r
@@ -567,17 +680,18 @@ begin
      where oda_id = o.id and el = o.el and gece = o.gece and tur = t and kisi = ben.kisi;
     if t = 1 then
       onceki := 'Üç tur sürer.';
-    elsif ben.rol = 'vampir' and ben.canli then
-      select 'Önceki tur: ' || coalesce(string_agg((gorunen_adlar->>(hedef::text)) || ' ' || n, ', ' order by n desc), 'seçim yok')
+    elsif ben.rol in ('vampir', 'hekim', 'falci') and ben.canli then
+      select 'Önceki tur: ' || coalesce(string_agg((gorunen_adlar->>(hedef::text))
+               || case when ben.rol = 'vampir' then ' ' || n else '' end, ', ' order by n desc), 'seçim yok')
         into onceki from (
           select h.hedef, count(*) n from oyun.hamle h
-            join oyun.oyuncu v on v.oda_id = h.oda_id and v.kisi = h.kisi and v.rol = 'vampir' and v.canli
+            join oyun.oyuncu v on v.oda_id = h.oda_id and v.kisi = h.kisi and v.rol = ben.rol and v.canli
            where h.oda_id = o.id and h.el = o.el and h.gece = o.gece and h.faz = 'gece' and h.tur = t - 1
            group by h.hedef
         ) q;
     else
-      select 'Önceki tur: ' || a || case islem when '+' then ' + ' else ' − ' end || b || ' = '
-             || case islem when '+' then a + b else a - b end
+      select 'Önceki tur: ' || a || ' ' || islem || ' ' || b || ' = '
+             || case islem when '+' then a + b when '×' then a * b else a - b end
         into onceki from oyun.soru
        where oda_id = o.id and el = o.el and gece = o.gece and tur = t - 1 and kisi = ben.kisi;
     end if;
@@ -589,19 +703,23 @@ begin
     'kalan_ms', case when o.bitis is not null
                      then greatest(0, round(extract(epoch from o.bitis - simdi) * 1000)) end,
     'yonetici', o.yonetici,
-    'vampir_sayisi', oyun.vampir_sayisi((select count(*)::int from oyun.oyuncu
-                       where oda_id = o.id and (o.faz = 'lobi' or rol is not null))),
+    'ayar', o.ayar,
+    'vampir_sayisi', oyun.vampir_sayisi(kadro, o.ayar),
+    'baslar', o.faz = 'lobi' and oyun.kadro_uygun(kadro, o.ayar),
     'ben', jsonb_build_object('id', ben.kisi, 'canli', ben.canli, 'rol', ben.rol, 'neden', ben.neden,
       'ortaklar', case when ben.rol = 'vampir' then coalesce((
           select jsonb_agg(kisi order by sira) from oyun.oyuncu
-           where oda_id = o.id and rol = 'vampir' and kisi <> ben.kisi), '[]') else '[]' end),
+           where oda_id = o.id and rol = 'vampir' and kisi <> ben.kisi), '[]') else '[]' end,
+      'gorduklerim', coalesce((
+          select jsonb_agg(jsonb_build_object('id', hedef, 'vampir', vampir) order by gece) from oyun.gorus
+           where oda_id = o.id and el = o.el and kisi = ben.kisi), '[]')),
     'oyuncular', (
       select jsonb_agg(jsonb_build_object(
           'id', p.kisi, 'ad', gorunen_adlar->>(p.kisi::text), 'foto', f.foto, 'canli', p.canli,
           'seyirci', p.rol is null and o.faz <> 'lobi',
           'burada', p.son_gorulme > simdi - interval '45 seconds',
           'neden', p.neden,
-          'rol', case when acik or p.neden is not null then p.rol end) order by p.sira)
+          'rol', case when acik or (p.neden is not null and (o.ayar->>'rol_ac')::boolean) then p.rol end) order by p.sira)
         from oyun.oyuncu p join oyun.profil f on f.id = p.kisi where p.oda_id = o.id),
     'soru', case when s.kisi is not null then
       jsonb_build_object('a', s.a, 'b', s.b, 'islem', s.islem, 'kartlar', s.kartlar, 'onceki', onceki) end,
@@ -615,7 +733,7 @@ begin
       select coalesce(jsonb_agg(jsonb_build_object('id', kisi, 'dogru', dogru, 'toplam', toplam) order by dogru desc, kisi), '[]')
         from (select q.kisi, count(*) toplam, count(*) filter (where h.hedef = q.dogru) dogru
                 from oyun.soru q
-                join oyun.oyuncu p on p.oda_id = q.oda_id and p.kisi = q.kisi and p.rol = 'koylu'
+                join oyun.oyuncu p on p.oda_id = q.oda_id and p.kisi = q.kisi and p.rol in ('koylu', 'avci', 'deli')
                 left join oyun.hamle h on h.oda_id = q.oda_id and h.el = q.el and h.gece = q.gece
                                       and h.faz = 'gece' and h.tur = q.tur and h.kisi = q.kisi
                where q.oda_id = o.id and q.el = o.el group by q.kisi) z) end
@@ -675,14 +793,14 @@ revoke all on all functions in schema oyun from public, anon, authenticated;
 
 revoke all on function
   public.oda_ac(), public.odaya_gir(text), public.odadan_cik(text), public.oyuncu_cikar(text, uuid),
-  public.oyunu_baslat(text), public.yeniden(text), public.sec(text, int, int, text, int, uuid),
+  public.ayar_yaz(text, jsonb), public.oyunu_baslat(text), public.yeniden(text), public.sec(text, int, int, text, int, uuid),
   public.durum(text), public.bildirim_anahtari(), public.bildirim_kaydet(text),
   public.bildirim_al(uuid), public.bildirim_sil(text), public.vapid_kur(text, jsonb)
 from public, anon, authenticated;
 
 grant execute on function
   public.oda_ac(), public.odaya_gir(text), public.odadan_cik(text), public.oyuncu_cikar(text, uuid),
-  public.oyunu_baslat(text), public.yeniden(text), public.sec(text, int, int, text, int, uuid),
+  public.ayar_yaz(text, jsonb), public.oyunu_baslat(text), public.yeniden(text), public.sec(text, int, int, text, int, uuid),
   public.durum(text), public.bildirim_anahtari(), public.bildirim_kaydet(text)
 to authenticated;
 

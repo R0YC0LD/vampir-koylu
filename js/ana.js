@@ -1,7 +1,11 @@
 import { oturum, girisYap, cikisYap, cagir } from './sunucu.js';
 import * as ekran from './ekranlar.js';
 import * as ses from './ses.js';
+import { ayarDegeri, ayarYaz } from './tercih.js';
 import { baskilariHazirla } from './baski.js';
+import { sahneleriYukle } from './sahne.js';
+import { dengeTahmini } from './denge.js';
+import { SECMELI, ONERILEN } from './roller.js';
 import { bildirimleriAc, bildirimDurumu, hizmetiKaydet, bildirimleriTopla } from './bildirim.js';
 
 const kok = document.getElementById('ekran');
@@ -11,6 +15,7 @@ const webview = /FBAN|FBAV|Instagram|WhatsApp|Line\/|; wv\)/.test(navigator.user
 const HATALAR = {
   oda_yok: 'Bu kodla açık oda yok. Kodu bir daha sor.',
   odada_degilsin: 'Bu odadan çıkarıldın.',
+  kadro_dar: 'Bu kadro için kişi az. Vampiri ya da bir rolü azalt.',
   az_kisi: 'Başlamak için en az 4 kişi gerek.',
   yetki_yok: 'Bunu yalnızca odayı açan yapabilir.',
   bildirim_hazir_degil: 'Bildirim henüz kurulmadı. Gece olunca telefon ses çıkarır.',
@@ -27,6 +32,10 @@ let sonKisi = 0;
 let sonSaniye = null;
 let secim = { yer: '', hedef: undefined, verildi: undefined };
 let kilit = null;
+let gelenler = null;
+let tanidik = new Set();
+const acikBolumler = new Set();
+const dengeler = new Map();
 
 const yer = () => `${d.el}/${d.gece}/${d.faz}/${d.tur}`;
 const kalan = () => (d?.kalan_ms == null ? null : Math.max(0, d.kalan_ms - (performance.now() - alindi)));
@@ -54,12 +63,13 @@ function yerlestir(dugum, zaman) {
   document.body.dataset.zaman = zaman;
   document.querySelector('meta[name=theme-color]').content = zaman === 'gece' ? '#1B211F' : '#D9DED2';
   kok.replaceChildren(dugum);
+  ses.ortamiAyarla(d ? zaman : null);
   sayaclariYaz();
 }
 
 function kapiyiGoster(kod) {
   clearTimeout(zamanlayici);
-  d = null; cizilen = ''; sonFaz = null; gosterilenNo = istekNo;
+  d = null; cizilen = ''; gelenler = null; sonFaz = null; gosterilenNo = istekNo;
   localStorage.removeItem('oda');
   yerlestir(ekran.kapi(eylem, kod), 'gunduz');
 }
@@ -71,8 +81,11 @@ function ciz() {
   const izleyici = !d.ben.rol && d.faz !== 'lobi' && d.faz !== 'bitti';
   const { kalan_ms, dolgu, secimim, ...gorunen } = d;
   if (GECE_FAZLARI.includes(d.faz)) gorunen.oyuncular = gorunen.oyuncular.map(({ burada, ...o }) => o);
-  const imza = JSON.stringify([gorunen, d.faz === 'gece' ? null : secim, ses.sesAcik(), bildirimDurumu()]);
+  const imza = JSON.stringify([gorunen, d.faz === 'gece' ? null : secim, ses.sesAcik(), bildirimDurumu(),
+    ...['duzey', 'ortam', 'titresim'].map(ayarDegeri), d.faz === 'lobi' && eylem.denge()]);
   if (imza === cizilen) return;
+  // Açık bir seçim listesi, biri katıldı diye kapanmasın.
+  if (d.faz === 'lobi' && sonFaz === 'lobi' && document.activeElement?.tagName === 'SELECT') return;
   cizilen = imza;
 
   const kaydirma = scrollY;
@@ -97,13 +110,14 @@ function fazDegisti() {
   if (sonFaz === null) return;
   if (d.faz === 'aksam') {
     ses.geceCagrisi();
-    navigator.vibrate?.([200, 100, 200]);
+    if (ayarDegeri('titresim') === 'acik') navigator.vibrate?.([200, 100, 200]);
   } else if (d.faz === 'gece') {
     bildirimleriTopla();
   } else if (d.faz === 'sabah') {
     ses.can();
   } else if (d.faz === 'sonuc') {
-    ses.davul();
+    const hukum = yer();
+    setTimeout(() => { if (d && yer() === hukum) ses.davul(); }, ekran.HUKUM_GECIKMESI(d));
   } else if (d.faz === 'bitti') {
     ses.ezgi();
   }
@@ -148,6 +162,9 @@ async function yenile() {
   alindi = performance.now();
   baskilariHazirla(d.oyuncular);
   const degisti = sonFaz !== d.faz;
+  const idler = d.oyuncular.map((o) => o.id);
+  tanidik = gelenler ?? new Set(idler);
+  gelenler = new Set(idler);
   ciz();
   if (degisti) fazDegisti();
   if (d.faz === 'lobi' && sonFaz === 'lobi' && d.oyuncular.length > sonKisi) ses.tahta();
@@ -164,7 +181,10 @@ function sayaclariYaz() {
   const sn = Math.max(0, Math.ceil(k / 1000));
   const metin = `${Math.floor(sn / 60)}:${String(sn % 60).padStart(2, '0')}`;
   for (const el of kok.querySelectorAll('[data-sayac]')) if (el.textContent !== metin) el.textContent = metin;
-  if (d.faz === 'oylama' && sn !== sonSaniye && sn > 0 && sn <= 10) ses.tik();
+  if (d.faz === 'oylama' && sn !== sonSaniye && sn > 0) {
+    if (sn <= 10) ses.tik();
+    if (sn <= 5 || sn % 2 === 0) ses.kalp();
+  }
   sonSaniye = sn;
 }
 
@@ -215,6 +235,37 @@ const eylem = {
       if (hata.name !== 'AbortError') throw hata;
     }
   }),
+  acikMi: (ad) => acikBolumler.has(ad),
+  bolumAc: (ad, acik) => { if (acik) acikBolumler.add(ad); else acikBolumler.delete(ad); },
+  yeniMi: (id) => !tanidik.has(id),
+  ayarla: (p_ayar) => dene(async () => { await cagir('ayar_yaz', { p_kod: d.kod, p_ayar }); await yenile(); }),
+  onerilen: () => eylem.ayarla(ONERILEN),
+  ayarDegisik: () => Object.entries(ONERILEN).some(([k, v]) => d.ayar[k] !== v),
+  tercih: (ad, deger) => {
+    ayarYaz(ad, deger);
+    ses.duzeyiUygula();
+    ses.ortamiAyarla('gunduz');
+    if (ad === 'duzey') ses.tahta();
+    if (ad === 'titresim' && deger === 'acik') navigator.vibrate?.(80);
+    ciz();
+  },
+  denge: () => {
+    if (!d.baslar) return null;
+    const n = d.oyuncular.length;
+    const roller = SECMELI.filter((r) => d.ayar[r]);
+    const vampir = d.vampir_sayisi;
+    const ad = `${n}/${vampir}/${roller}`;
+    if (!dengeler.has(ad)) {
+      dengeler.set(ad, null);
+      setTimeout(() => {
+        const s = dengeTahmini(n, vampir, roller, n > 14 ? 250 : 600);
+        const [koy, deli] = [s.koy, s.deli].map((x) => Math.round(x * 20) * 5);
+        dengeler.set(ad, { koy, deli, vampir: 100 - koy - deli });
+        if (d?.faz === 'lobi') ciz();
+      }, 50);
+    }
+    return dengeler.get(ad);
+  },
   cikar: (p_kisi) => dene(async () => { await cagir('oyuncu_cikar', { p_kod: d.kod, p_kisi }); await yenile(); }),
   baslat: () => dene(async () => { await cagir('oyunu_baslat', { p_kod: d.kod }); await yenile(); }),
   yeniden: () => dene(async () => { await cagir('yeniden', { p_kod: d.kod }); await yenile(); }),
@@ -252,13 +303,17 @@ for (const olay of ['pointerup', 'pointercancel', 'keyup', 'blur']) {
   addEventListener(olay, () => document.body.classList.remove('tutuluyor'));
 }
 addEventListener('pointerdown', ses.uyandir, { capture: true });
-addEventListener('pointerup', ses.uyandir, { capture: true });
+addEventListener('pointerup', () => {
+  ses.uyandir();
+  if (d) setTimeout(() => ses.ortamiAyarla(document.body.dataset.zaman), 100);
+}, { capture: true });
 
 // Uygulama değiştirici önizlemesinde rol ya da gece ekranı görünmesin.
 document.addEventListener('visibilitychange', () => {
   const gizli = document.visibilityState === 'hidden';
   document.body.classList.toggle('ortulu', gizli);
-  if (!gizli) yenile();
+  if (gizli) ses.ortamiAyarla(null);
+  else { if (d) ses.ortamiAyarla(document.body.dataset.zaman); yenile(); }
 });
 addEventListener('hashchange', () => basla());
 
@@ -288,3 +343,4 @@ async function basla() {
 
 hizmetiKaydet();
 basla();
+setTimeout(sahneleriYukle, 1500);
