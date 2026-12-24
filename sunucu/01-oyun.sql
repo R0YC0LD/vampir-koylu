@@ -556,7 +556,7 @@ begin
   simdi := clock_timestamp();
   acik := o.faz = 'bitti';
 
-  select jsonb_object_agg(kisi, case when r = 1 then ad else ad || ' ' || r end) into gorunen_adlar from (
+  select jsonb_object_agg(kisi, case when r = 1 then ad else r || '. ' || ad end) into gorunen_adlar from (
     select p.kisi, f.ad, row_number() over (partition by f.ad order by p.sira) r
       from oyun.oyuncu p join oyun.profil f on f.id = p.kisi where p.oda_id = o.id
   ) q;

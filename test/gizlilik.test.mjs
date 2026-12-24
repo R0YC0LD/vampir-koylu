@@ -65,3 +65,10 @@ test('gece yanıtları iki rolde aynı alanlara ve aynı boya sahip', async () =
   assert.equal(JSON.stringify(v).length % 2048, JSON.stringify(k).length % 2048);
   assert.equal(v.soru.kartlar.length, k.soru.kartlar.length);
 });
+
+test('aynı addaki ikinci kişinin sırası adın başında yazar', async () => {
+  const m = await masa(3, { basla: false });
+  const es = await m.kisiEkle(kimlik(60), 'Kişi 2');
+  await m.cagir(es, 'odaya_gir', { p_kod: m.kod });
+  assert.deepEqual((await m.durum(es)).oyuncular.map((o) => o.ad), ['Kişi 1', 'Kişi 2', 'Kişi 3', '2. Kişi 2']);
+});
