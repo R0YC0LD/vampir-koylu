@@ -223,6 +223,7 @@ def main():
             r.save(CIKTI / f"{k}-{ad}.webp", quality=70, alpha_quality=45, method=6)
             (CIKTI / f"{k}-{ad}.png").unlink()
     portreler()
+    simgeler()
     print("ışıklı pencereler:", ISIKLI)
 
 
@@ -248,6 +249,24 @@ def portreler():
             kare = Image.new("RGB", (b, b), palet[0])
             kare.paste(r, ((b - r.width) // 2, b - r.height))
             kare.resize((320, 320), Image.LANCZOS).save(CIKTI / f"rol-{ad}-{ton}.webp", quality=80, method=6)
+
+
+
+def simgeler():
+    """simgeler-asil.png 4x3 siyah baskıdır. Koyuluk saydamlığa çevrilir, rengi CSS verir."""
+    from PIL import Image, ImageOps
+    t = ImageOps.invert(Image.open(Path(__file__).parent / "simgeler-asil.png").convert("L"))
+    t = t.point(lambda v: max(0, min(255, (v - 70) * 2)))
+    g, y, k = t.width / 4, t.height / 3, 128
+    tabaka = Image.new("L", (4 * k, 3 * k))
+    for i in range(12):
+        sx, sy = i % 4, i // 4
+        s = t.crop((round(sx * g), round(sy * y), round((sx + 1) * g), round((sy + 1) * y)))
+        s = ImageOps.contain(s.crop(s.getbbox()), (k - 8, k - 8), Image.LANCZOS)
+        tabaka.paste(s, (sx * k + (k - s.width) // 2, sy * k + (k - s.height) // 2))
+    r = Image.new("RGBA", tabaka.size, "#000")
+    r.putalpha(tabaka)
+    r.save(CIKTI / "simgeler.webp", lossless=True, method=6)
 
 
 if __name__ == "__main__":

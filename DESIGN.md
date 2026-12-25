@@ -34,8 +34,14 @@ Hareketin dili kalıp baskıdır: yeni gelen, ölen ve giden kişi kumaşa bası
 ## Rol portreleri
 Altı rol aynı üç renkli ahşap baskı dilindedir. Kaynak `gorsel/kaynak/roller-asil.png`, palete çekme `ciz.py`. Lobide ve oyun sonunda gündüz tonları, rol ekranında gece tonları kullanılır. Gece hesap ekranında portre gösterilmez.
 
+## Simgeler
+On iki simge tek tabakadır: `gorsel/simgeler.webp`, kaynağı `gorsel/kaynak/simgeler-asil.png`. Rengi yazıdan alır, `im(ad, boy)` ile konur, 26 pikselin altına inmez. Gece hesap ekranında simge yoktur.
+
 ## Ses
-Herkeste aynı: gece rüzgâr ve cırcır böceği, gündüz hafif rüzgâr, oylamada davul vuruşu. Role göre ses değişmez.
+Sesler kodla üretilir, taş avlu yankısından geçer. Menü ve lobide rüzgâr, kuş, aralıklı saz; gündüz rüzgâr ve kuş; gece rüzgâr, cırcır böceği, baykuş. Oylamada davul vuruşu, oy verince mühür, ekran değişirken kumaş hışırtısı. Role göre ses değişmez, gece ekranında dokunma sesi yoktur.
+
+## Geçiş ve kapanış
+Ekran değişirken eski ekran kumaş gibi yukarı çekilir, kenarında yazma suyu geçer; gece suyu gösterilmez. Köy kazanınca karanfil yağar, vampir kazanınca yarasalar kalkar.
 
 ## Gece ekranı kuralı
 Bütün roller, ölüler dahil, aynı iskeleti görür: işlem, tek satır yönerge, fotoğraflı ve numaralı kartlar. Köylü cevabın, vampir kurbanın, hekim koruyacağının, falcı bakacağının kartına dokunur. Yönerge satırlarının uzunluğu yakın tutulur. Kartlar her turda ve her telefonda yeniden karışır. Role bağlı renk, simge, ses, titreşim veya adres değişikliği eklenmez. Fotoğraflar gece dört koyu tona indirilir.

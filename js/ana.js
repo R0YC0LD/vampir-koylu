@@ -3,7 +3,7 @@ import * as ekran from './ekranlar.js';
 import * as ses from './ses.js';
 import { ayarDegeri, ayarYaz } from './tercih.js';
 import { baskilariHazirla } from './baski.js';
-import { sahneleriYukle } from './sahne.js';
+import { sahneleriYukle, sacil } from './sahne.js';
 import { dengeTahmini } from './denge.js';
 import { SECMELI, ONERILEN } from './roller.js';
 import { bildirimleriAc, bildirimDurumu, hizmetiKaydet, bildirimleriTopla } from './bildirim.js';
@@ -32,6 +32,9 @@ let sonKisi = 0;
 let sonSaniye = null;
 let secim = { yer: '', hedef: undefined, verildi: undefined };
 let kilit = null;
+let girisli = false;
+let oyAni = -1e4;
+let siradaki;
 let gelenler = null;
 let tanidik = new Set();
 const acikBolumler = new Set();
@@ -50,6 +53,7 @@ function haberVer(metin) {
 }
 
 async function dene(is) {
+  uyari.hidden = true;
   try {
     return await is();
   } catch (hata) {
@@ -59,19 +63,42 @@ async function dene(is) {
   }
 }
 
-function yerlestir(dugum, zaman) {
-  document.body.dataset.zaman = zaman;
-  document.querySelector('meta[name=theme-color]').content = zaman === 'gece' ? '#1B211F' : '#D9DED2';
-  kok.replaceChildren(dugum);
-  ses.ortamiAyarla(d ? zaman : null);
-  sayaclariYaz();
+const ortamTuru = () => (!d || d.faz === 'lobi' || d.faz === 'bitti' ? 'menu' : document.body.dataset.zaman);
+
+function yerlestir(dugum, zaman, gecisli) {
+  siradaki = () => {
+    document.body.dataset.zaman = zaman;
+    document.querySelector('meta[name=theme-color]').content = zaman === 'gece' ? '#1B211F' : '#D9DED2';
+    kok.replaceChildren(dugum);
+    ses.ortamiAyarla(ortamTuru());
+    sayaclariYaz();
+  };
+  const hareketsiz = matchMedia('(prefers-reduced-motion: reduce)').matches || document.hidden;
+  if (!gecisli || hareketsiz || !document.startViewTransition) { siradaki(); return; }
+  // Eski ekranın görüntüsünde açık rol kalmasın.
+  document.body.classList.remove('tutuluyor');
+  document.documentElement.classList.add('gecis');
+  ses.kumas();
+  const gecis = document.startViewTransition(() => siradaki());
+  gecis.ready.catch(() => {});
+  gecis.finished.finally(() => document.documentElement.classList.remove('gecis'));
+}
+
+function sayfaGoster(kod) {
+  const sayfa = history.state?.sayfa;
+  const degisti = sayfaGoster.son !== undefined && sayfaGoster.son !== (sayfa ?? '');
+  sayfaGoster.son = sayfa ?? '';
+  const dugum = sayfa ? ekran[sayfa](eylem) : girisli ? ekran.kapi(eylem, kod) : ekran.giris(eylem, webview);
+  yerlestir(dugum, 'gunduz', degisti);
+  if (degisti) scrollTo(0, 0);
 }
 
 function kapiyiGoster(kod) {
+  if (history.state?.sayfa) history.replaceState(null, '');
   clearTimeout(zamanlayici);
   d = null; cizilen = ''; gelenler = null; sonFaz = null; gosterilenNo = istekNo;
   localStorage.removeItem('oda');
-  yerlestir(ekran.kapi(eylem, kod), 'gunduz');
+  sayfaGoster(kod);
 }
 
 const GECE_FAZLARI = ['rol', 'aksam', 'gece'];
@@ -100,7 +127,7 @@ function ciz() {
     sonuc: () => ekran.sonuc(d),
     bitti: () => ekran.bitti(d, eylem),
   }[d.faz]();
-  yerlestir(dugum, izleyici || GECE_FAZLARI.includes(d.faz) ? 'gece' : 'gunduz');
+  yerlestir(dugum, izleyici || GECE_FAZLARI.includes(d.faz) ? 'gece' : 'gunduz', sonFaz !== null && sonFaz !== d.faz);
   if (sonFaz === d.faz) scrollTo(0, kaydirma);
 }
 
@@ -114,12 +141,13 @@ function fazDegisti() {
   } else if (d.faz === 'gece') {
     bildirimleriTopla();
   } else if (d.faz === 'sabah') {
-    ses.can();
+    if (d.haber.kurban) ses.can(); else ses.huzur();
   } else if (d.faz === 'sonuc') {
     const hukum = yer();
     setTimeout(() => { if (d && yer() === hukum) ses.davul(); }, ekran.HUKUM_GECIKMESI(d));
   } else if (d.faz === 'bitti') {
-    ses.ezgi();
+    ses.ezgi(d.kazanan);
+    sacil(d.kazanan);
   }
 }
 
@@ -180,7 +208,10 @@ function sayaclariYaz() {
   if (d.faz === 'gece') k -= (3 - d.tur) * d.tur_sn * 1000;
   const sn = Math.max(0, Math.ceil(k / 1000));
   const metin = `${Math.floor(sn / 60)}:${String(sn % 60).padStart(2, '0')}`;
-  for (const el of kok.querySelectorAll('[data-sayac]')) if (el.textContent !== metin) el.textContent = metin;
+  for (const el of kok.querySelectorAll('[data-sayac]')) {
+    if (el.textContent !== metin) el.textContent = metin;
+    el.classList.toggle('azaldi', sn <= 10 && (d.faz === 'oylama' || d.faz === 'tartisma'));
+  }
   if (d.faz === 'oylama' && sn !== sonSaniye && sn > 0) {
     if (sn <= 10) ses.tik();
     if (sn <= 5 || sn % 2 === 0) ses.kalp();
@@ -218,9 +249,13 @@ async function kopyala(metin) {
 const eylem = {
   adres: odaAdresi,
   giris: () => dene(girisYap),
-  cikis: () => dene(async () => { await cikisYap(); yerlestir(ekran.giris(eylem, webview), 'gunduz'); }),
+  cikis: () => dene(async () => { await cikisYap(); girisli = false; sayfaGoster(); }),
   kopyala: () => dene(() => kopyala(location.href)),
-  ses: () => { ses.sesiDegistir(); if (d) ciz(); else kapiyiGoster(document.getElementById('kod')?.value); },
+  ses: () => { ses.sesiDegistir(); eylem.tazele(); },
+  tazele: () => { if (d) ciz(); else sayfaGoster(document.getElementById('kod')?.value); },
+  sayfa: (sayfa) => { history.pushState({ sayfa }, ''); sayfaGoster(); },
+  geri: () => history.back(),
+  tazeOy: () => performance.now() - oyAni < 600,
   katil: (kod) => odayaGir(kod),
   odaAc: () => dene(async () => {
     localStorage.setItem('oda', await cagir('oda_ac'));
@@ -244,10 +279,10 @@ const eylem = {
   tercih: (ad, deger) => {
     ayarYaz(ad, deger);
     ses.duzeyiUygula();
-    ses.ortamiAyarla('gunduz');
+    ses.ortamiAyarla(ortamTuru());
     if (ad === 'duzey') ses.tahta();
     if (ad === 'titresim' && deger === 'acik') navigator.vibrate?.(80);
-    ciz();
+    eylem.tazele();
   },
   denge: () => {
     if (!d.baslar) return null;
@@ -288,7 +323,8 @@ const eylem = {
   oyVer: (id) => dene(async () => {
     const buYer = secim.yer;
     await hamle(id);
-    if (secim.yer === buYer) { secim.hedef = id ?? undefined; secim.verildi = id; }
+    if (secim.yer === buYer) { secim.hedef = id ?? undefined; secim.verildi = id; oyAni = performance.now(); }
+    ses.muhur();
     await yenile();
   }),
   oylamaIste: () => dene(async () => {
@@ -305,7 +341,11 @@ for (const olay of ['pointerup', 'pointercancel', 'keyup', 'blur']) {
 addEventListener('pointerdown', ses.uyandir, { capture: true });
 addEventListener('pointerup', () => {
   ses.uyandir();
-  if (d) setTimeout(() => ses.ortamiAyarla(document.body.dataset.zaman), 100);
+  setTimeout(() => ses.ortamiAyarla(ortamTuru()), 100);
+}, { capture: true });
+// Gece ekranlarında dokunma sesi yok, kimin ne zaman bastığı duyulmasın.
+addEventListener('click', (olay) => {
+  if (document.body.dataset.zaman === 'gunduz' && olay.target.closest('button, summary')) ses.dokun();
 }, { capture: true });
 
 // Uygulama değiştirici önizlemesinde rol ya da gece ekranı görünmesin.
@@ -313,9 +353,10 @@ document.addEventListener('visibilitychange', () => {
   const gizli = document.visibilityState === 'hidden';
   document.body.classList.toggle('ortulu', gizli);
   if (gizli) ses.ortamiAyarla(null);
-  else { if (d) ses.ortamiAyarla(document.body.dataset.zaman); yenile(); }
+  else { ses.ortamiAyarla(ortamTuru()); yenile(); }
 });
 addEventListener('hashchange', () => basla());
+addEventListener('popstate', () => { if (!d && !location.hash) sayfaGoster(); });
 
 setInterval(sayaclariYaz, 200);
 
@@ -325,11 +366,13 @@ async function basla() {
     sessionStorage.setItem('bekleyen', adresteki);
     history.replaceState(null, '', location.pathname + location.search);
   }
-  const giris = await dene(oturum);
-  if (!giris) {
-    yerlestir(ekran.giris(eylem, webview), 'gunduz');
-    return;
+  girisli = !!await dene(oturum);
+  const donus = new URLSearchParams(location.search);
+  if (donus.has('code') || donus.has('error')) {
+    history.replaceState(null, '', location.pathname);
+    if (!girisli) haberVer('Giriş tamamlanmadı. Yeniden dene.');
   }
+  if (!girisli) { sayfaGoster(); return; }
   const bekleyen = sessionStorage.getItem('bekleyen');
   sessionStorage.removeItem('bekleyen');
   if (bekleyen) {

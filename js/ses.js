@@ -5,6 +5,8 @@ let ortam;
 let cikis;
 let ana;
 
+const HICAZ = [146.8, 155.6, 185, 196, 220, 233.1, 261.6, 293.7];
+
 export const sesAcik = () => ayarDegeri('ses') === 'acik';
 
 export function duzeyiUygula() {
@@ -21,13 +23,35 @@ export function sesiDegistir() {
 export function uyandir() {
   if (!ortam) {
     ortam = new AudioContext();
-    cikis = ortam.createDynamicsCompressor();
+    cikis = ortam.createGain();
     ana = ortam.createGain();
     ana.gain.value = 0;
-    cikis.connect(ana).connect(ortam.destination);
+    const sikistirici = ortam.createDynamicsCompressor();
+    cikis.connect(sikistirici).connect(ana).connect(ortam.destination);
+    const avlu = ortam.createConvolver();
+    avlu.buffer = yanki(1.7);
+    const pay = ortam.createGain();
+    pay.gain.value = 0.32;
+    cikis.connect(avlu).connect(pay).connect(sikistirici);
     duzeyiUygula();
   }
   if (ortam.state !== 'running') ortam.resume();
+}
+
+// Taş avlu yankısı: sönen ve giderek boğuklaşan gürültü.
+function yanki(sure) {
+  const hiz = ortam.sampleRate;
+  const t = ortam.createBuffer(2, hiz * sure, hiz);
+  for (let k = 0; k < 2; k++) {
+    const v = t.getChannelData(k);
+    let onceki = 0;
+    for (let i = 0; i < v.length; i++) {
+      const p = i / v.length;
+      onceki += (Math.random() * 2 - 1 - onceki) * (0.7 - 0.6 * p);
+      v[i] = onceki * (1 - p) ** 3.2;
+    }
+  }
+  return t;
 }
 
 const calinir = () => sesAcik() && ortam?.state === 'running';
@@ -112,7 +136,7 @@ export function can() {
 }
 
 // Karplus-Strong: kısa bir gürültüyü geciktirip süzerek telli çalgı sesi üretir.
-function telVur(an, frekans) {
+function telVur(an, frekans, guc = 0.35, cikisa = cikis) {
   const hiz = ortam.sampleRate;
   const boy = Math.round(hiz / frekans);
   const t = ortam.createBuffer(1, hiz * 1.4, hiz);
@@ -123,19 +147,106 @@ function telVur(an, frekans) {
   const k = ortam.createBufferSource();
   k.buffer = t;
   const g = ortam.createGain();
-  g.gain.setValueAtTime(0.35, an);
+  g.gain.setValueAtTime(guc, an);
   g.gain.exponentialRampToValueAtTime(0.0001, an + 1.4);
-  suz(k, 'lowpass', 3200).connect(g).connect(cikis);
+  suz(k, 'lowpass', 3200).connect(g).connect(cikisa);
   k.start(an);
 }
 
-export function ezgi() {
+const EZGILER = {
+  koy: [[293.7, 0.2], [329.6, 0.2], [370, 0.2], [440, 0.4], [493.9, 0.2], [440, 0.2], [370, 0.2], [440, 0.2], [587.3, 0.8]],
+  vampir: [[293.7, 0.32], [349.2, 0.16], [329.6, 0.16], [293.7, 0.32], [277.2, 0.32], [233.1, 0.32], [220, 0.5], [146.8, 0.9]],
+  deli: [[440, 0.14], [440, 0.14], [466.2, 0.14], [440, 0.28], [370, 0.14], [311.1, 0.14], [370, 0.28], [293.7, 0.14], [587.3, 0.5]],
+};
+
+export function ezgi(kazanan) {
   if (!calinir()) return;
   let an = ortam.currentTime + 0.05;
-  for (const [frekans, sure] of [[293.7, 0.28], [349.2, 0.14], [329.6, 0.14], [293.7, 0.28], [277.2, 0.28], [233.1, 0.28], [220, 0.42], [293.7, 0.6]]) {
+  davulVur(an, 0.5);
+  for (const [frekans, sure] of EZGILER[kazanan]) {
     telVur(an, frekans);
+    telVur(an + 0.012, frekans / 2, 0.18);
     an += sure;
   }
+  davulVur(an, kazanan === 'vampir' ? 0.9 : 0.5);
+}
+
+export function dokun() {
+  if (calinir()) tahtaVur(ortam.currentTime, 760, 0.4);
+}
+
+export function muhur() {
+  if (!calinir()) return;
+  const an = ortam.currentTime;
+  davulVur(an, 0.55);
+  tahtaVur(an + 0.015, 520, 0.6);
+}
+
+// Ekran değişirken çekilen kumaşın hışırtısı.
+export function kumas() {
+  if (!calinir()) return;
+  const an = ortam.currentTime;
+  const n = gurultu(0.55);
+  const f = suz(n, 'bandpass', 500, 0.8);
+  f.frequency.setValueAtTime(500, an);
+  f.frequency.exponentialRampToValueAtTime(2400, an + 0.4);
+  const g = ortam.createGain();
+  g.gain.setValueAtTime(0.0001, an);
+  g.gain.exponentialRampToValueAtTime(0.22, an + 0.16);
+  g.gain.exponentialRampToValueAtTime(0.0001, an + 0.52);
+  f.connect(g).connect(cikis);
+  n.start(an);
+}
+
+function kusOt(an, cikisa, guc) {
+  const o = ortam.createOscillator();
+  const g = ortam.createGain();
+  g.gain.value = 0;
+  const temel = 2600 + Math.random() * 1400;
+  const hece = 2 + Math.floor(Math.random() * 4);
+  for (let i = 0; i < hece; i++) {
+    const t = an + i * 0.13;
+    o.frequency.setValueAtTime(temel, t);
+    o.frequency.exponentialRampToValueAtTime(temel * (i % 2 ? 0.8 : 1.35), t + 0.08);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(guc, t + 0.015);
+    g.gain.linearRampToValueAtTime(0, t + 0.09);
+  }
+  o.connect(g).connect(cikisa);
+  o.start(an); o.stop(an + hece * 0.13 + 0.1);
+}
+
+function baykusOt(an, cikisa) {
+  for (const [ara, sure] of [[0, 0.22], [0.42, 0.16], [0.66, 0.55]]) {
+    const o = ortam.createOscillator();
+    const g = ortam.createGain();
+    o.frequency.setValueAtTime(345, an + ara);
+    o.frequency.linearRampToValueAtTime(312, an + ara + sure);
+    g.gain.setValueAtTime(0, an + ara);
+    g.gain.linearRampToValueAtTime(0.035, an + ara + 0.06);
+    g.gain.linearRampToValueAtTime(0, an + ara + sure);
+    o.connect(g).connect(cikisa);
+    o.start(an + ara); o.stop(an + ara + sure);
+  }
+}
+
+// Kimsenin eksilmediği sabah: kuşlar ve yükselen üç tel.
+export function huzur() {
+  if (!calinir()) return;
+  const an = ortam.currentTime + 0.05;
+  [293.7, 370, 440].forEach((f, i) => telVur(an + i * 0.22, f, 0.28));
+  for (let i = 0; i < 4; i++) kusOt(an + 0.5 + i * 0.45, cikis, 0.05);
+}
+
+function sazGezin(an, cikisa) {
+  let yer = 2 + Math.floor(Math.random() * 4);
+  const vurus = 3 + Math.floor(Math.random() * 4);
+  for (let i = 0; i < vurus; i++) {
+    telVur(an, HICAZ[yer], 0.13, cikisa);
+    an += Math.random() < 0.35 ? 0.62 : 0.31;
+    yer = Math.max(0, Math.min(HICAZ.length - 1, yer + (Math.random() < 0.6 ? -1 : 1)));
+  }
+  telVur(an, HICAZ[0], 0.16, cikisa);
 }
 
 export function kalp() {
@@ -145,7 +256,8 @@ export function kalp() {
   davulVur(an + 0.2, 0.25);
 }
 
-// Ortam sesi: gündüz hafif rüzgâr, gece rüzgâr ve cırcır böcekleri. Herkeste aynıdır.
+// Ortam sesi. Menü: rüzgâr, kuş, aralıklı saz. Gündüz: rüzgâr, kuş. Gece: rüzgâr, cırcır böceği, baykuş.
+// Oyun içinde role göre değişmez.
 let ortamSesi = null;
 
 function ruzgar(cikisa, guc) {
@@ -190,6 +302,15 @@ function circir(cikisa, frekans, yer) {
   return { o, zaman: setInterval(kur, 900) };
 }
 
+function arada(enAz, enCok, is) {
+  let sonraki = ortam.currentTime + enAz * (0.3 + Math.random() * 0.5);
+  return setInterval(() => {
+    if (ortam.currentTime < sonraki) return;
+    is(ortam.currentTime + 0.05);
+    sonraki = ortam.currentTime + enAz + Math.random() * (enCok - enAz);
+  }, 500);
+}
+
 export function ortamiAyarla(zaman) {
   const istenen = calinir() && ayarDegeri('ortam') === 'acik' ? zaman : null;
   if ((ortamSesi?.zaman ?? null) === istenen) return;
@@ -203,7 +324,7 @@ export function ortamiAyarla(zaman) {
   if (!istenen) return;
   const g = ortam.createGain();
   g.gain.value = 0;
-  g.gain.setTargetAtTime(1, ortam.currentTime, 1.2);
+  g.gain.setTargetAtTime(1.8, ortam.currentTime, 1.2);
   g.connect(cikis);
   const kaynaklar = ruzgar(g, istenen === 'gece' ? 0.05 : 0.025);
   const zamanlayicilar = [];
@@ -212,6 +333,10 @@ export function ortamiAyarla(zaman) {
       const b = circir(g, f, yer);
       kaynaklar.push(b.o); zamanlayicilar.push(b.zaman);
     }
+    zamanlayicilar.push(arada(14, 32, (an) => baykusOt(an, g)));
+  } else {
+    zamanlayicilar.push(arada(4, 11, (an) => kusOt(an, g, 0.016)));
+    if (istenen === 'menu') zamanlayicilar.push(arada(6, 12, (an) => sazGezin(an, g)));
   }
   ortamSesi = { zaman: istenen, g, kaynaklar, zamanlayicilar };
 }

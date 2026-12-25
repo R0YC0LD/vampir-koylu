@@ -1,10 +1,10 @@
 import qrcode from '../kutuphane/qrcode.mjs';
-import { h, svg } from './h.js';
+import { h, im, svg } from './h.js';
 import { foto, geceFoto } from './baski.js';
 import { bildirimDurumu } from './bildirim.js';
 import { sesAcik } from './ses.js';
 import { ayarDegeri } from './tercih.js';
-import { gunduzSahnesi, geceSahnesi } from './sahne.js';
+import { gunduzSahnesi, geceSahnesi, menuSahnesi } from './sahne.js';
 import { ROLLER, SECMELI, AYARLAR } from './roller.js';
 
 const GOOGLE = `<svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true">
@@ -40,8 +40,10 @@ export function giris(e, webview) {
         ? [h('p.not', {}, 'Bu uygulamanın içindeki tarayıcıda Google girişi çalışmaz. Bağlantıyı kopyalayıp Chrome veya Safari’de aç.'),
           dugme('Bağlantıyı kopyala', e.kopyala)]
         : h('button.google', { type: 'button', onclick: e.giris }, svg(GOOGLE), 'Google ile giriş yap'),
-      h('a.kucuk', { href: 'gizlilik.html' }, 'Gizlilik')));
+      h('div.satir', {}, cizgisiz('Nasıl oynanır', () => e.sayfa('nasil')), h('a.kucuk', { href: 'gizlilik.html' }, 'Gizlilik'))));
 }
+
+const yolluk = (simge, metin, onclick) => h('li', {}, h('button.yolluk', { type: 'button', onclick }, im(simge, 36), h('span', {}, metin)));
 
 export function kapi(e, bekleyen) {
   const kutu = h('input.kod', {
@@ -49,17 +51,44 @@ export function kapi(e, bekleyen) {
     spellcheck: 'false', inputmode: 'text', enterkeyhint: 'go', placeholder: '·····', value: bekleyen ?? '',
     oninput: () => { kutu.value = kutu.value.toUpperCase().replace(/[^A-Z]/g, ''); },
   });
-  return h('section.kapi', {},
+  return h('section.menu', {},
+    menuSahnesi(),
     h('header.ust', {}, h('h1', {}, 'Vampir Köylü'), sesDugmesi(e)),
-    h('form', { onsubmit: (olay) => { olay.preventDefault(); e.katil(kutu.value); } },
-      h('label', { for: 'kod' }, 'Oda kodu'),
+    h('button.dugme.odaac', { type: 'button', onclick: e.odaAc }, im('ev', 44), 'Yeni oda aç'),
+    h('form.katil', { onsubmit: (olay) => { olay.preventDefault(); e.katil(kutu.value); } },
+      h('label', { for: 'kod' }, 'Arkadaşın oda açtıysa kodunu yaz'),
       kutu,
-      h('button.dugme', { type: 'submit' }, 'Odaya katıl')),
+      h('button.dugme.ikincil', { type: 'submit' }, im('anahtar', 26), 'Katıl')),
+    h('ul.yolluklar', {},
+      yolluk('kitap', 'Nasıl oynanır', () => e.sayfa('nasil')),
+      yolluk('cark', 'Ses ve titreşim', () => e.sayfa('ayarlar')),
+      yolluk('carik', 'Hesaptan çık', e.cikis)));
+}
+
+const sayfaBasi = (baslik, e) => h('header.ust', {}, h('h1', {}, baslik), cizgisiz('Geri', e.geri));
+
+const AKIS = [
+  ['ay', 'Gece', 'Konuşma biter, herkes telefonunu kendine çevirir. Üç tur boyunca herkes bir karta dokunur: köylü işlemin cevabına, vampir kurbanına. Dışarıdan bakan farkı göremez.'],
+  ['fener', 'Sabah', 'Gece kimin eksildiği açıklanır. Konuşun, suçlayın, savunun. Rolünü istediğin gibi anlatabilirsin.'],
+  ['sandik', 'Oylama', 'Herkes birini seçer. En çok oy alan köyden gider, eşitlikte kimse gitmez.'],
+];
+
+export function nasil(e) {
+  return h('section.nasil', {},
+    sayfaBasi('Nasıl oynanır', e),
+    h('p', {}, 'En az dört kişi aynı odada oturur. Biri oda açar, diğerleri kodu okutur. Rolleri telefon gizlice dağıtır.'),
+    h('ol.akis', {}, AKIS.map(([simge, ad, metin]) => h('li', {}, im(simge, 56), h('div', {}, h('h2', {}, ad), h('p', {}, metin))))),
+    h('p', {}, 'Son vampir gidince köy kazanır. Vampirler geri kalanlarla sayıca eşitlenirse köy onların olur.'),
     h('div.kenarsuyu', { 'aria-hidden': 'true' }),
-    h('div.ac', {},
-      h('p', {}, 'Kod yoksa odayı sen aç, arkadaşların telefonuyla kodu okutsun.'),
-      h('button.dugme.ikincil', { type: 'button', onclick: e.odaAc }, 'Yeni oda aç')),
-    cizgisiz('Hesaptan çık', e.cikis));
+    h('h2', {}, 'Roller'),
+    h('ul.rolliste', {}, Object.entries(ROLLER).map(([r, x]) => h('li', {}, portre(r), h('div', {}, h('strong', {}, x.ad), h('p', {}, x.tanim))))));
+}
+
+export function ayarlar(e) {
+  return h('section.ayarlar', {},
+    sayfaBasi('Ses ve titreşim', e),
+    telefonListesi(e, true),
+    h('p.not', {}, 'Bu seçimler yalnızca bu telefonda geçerli. Oyunun süreleri ve rolleri odanın içinden ayarlanır.'));
 }
 
 function qr(adres) {
@@ -73,7 +102,7 @@ function qr(adres) {
 }
 
 const BILDIRIM = {
-  kapali: (e) => dugme('Gece bildirimini aç', e.bildirimAc, { class: 'dugme ikincil' }),
+  kapali: (e) => dugme([im('can'), 'Gece bildirimini aç'], e.bildirimAc, { class: 'dugme ikincil' }),
   acik: () => h('p.not', {}, 'Gece bildirimi açık.'),
   engelli: () => h('p.not', {}, 'Bildirim engelli. Tarayıcının site ayarlarından izin verebilirsin.'),
   'ana-ekran': () => h('p.not', {}, 'iPhone’da gece bildirimi için: Paylaş, Ana Ekrana Ekle, sonra oyunu oradan aç.'),
@@ -98,8 +127,8 @@ const anahtar = (acik, metin, degis) => h('button.anahtar', {
 });
 const deger = (liste, v) => liste.find(([x]) => x === v)?.[1] ?? '';
 
-function bolum(ad, baslik, e, ...icerik) {
-  return h('details.bolum', { open: e.acikMi(ad), ontoggle: (o) => e.bolumAc(ad, o.currentTarget.open) }, h('summary', {}, baslik), ...icerik);
+function bolum(ad, simge, baslik, e, ...icerik) {
+  return h('details.bolum', { open: e.acikMi(ad), ontoggle: (o) => e.bolumAc(ad, o.currentTarget.open) }, h('summary', {}, im(simge), baslik), ...icerik);
 }
 
 function oyunAyarlari(d, e, yoneticiyim) {
@@ -107,13 +136,13 @@ function oyunAyarlari(d, e, yoneticiyim) {
   const vampirler = [[0, 'otomatik'], ...Array.from({ length: Math.max(enCok, d.ayar.vampir) }, (_, i) => [i + 1, String(i + 1)])];
   const denge = e.denge();
   return [
-    bolum('roller', 'Roller', e,
+    bolum('roller', 'ay', 'Roller', e,
       h('ul.rolliste', {}, Object.entries(ROLLER).map(([r, x]) => h('li', { class: SECMELI.includes(r) && !d.ayar[r] ? 'kapali' : null },
         portre(r),
         h('div', {}, h('strong', {}, x.ad), h('p', {}, x.tanim)),
         r === 'vampir' && yoneticiyim ? secenek(d.ayar.vampir, vampirler, (v) => e.ayarla({ vampir: v }), { 'aria-label': 'Vampir sayısı' })
           : SECMELI.includes(r) && (yoneticiyim ? anahtar(d.ayar[r], x.ad, (v) => e.ayarla({ [r]: v })) : h('span.kucuk', {}, d.ayar[r] ? 'var' : 'yok')))))),
-    bolum('kurallar', 'Süreler ve kurallar', e,
+    bolum('kurallar', 'saat', 'Süreler ve kurallar', e,
       h('dl.kurallar', {}, AYARLAR.map(([ad, baslik, liste]) => h('div', {},
         h('dt', {}, baslik),
         h('dd', {}, yoneticiyim ? secenek(d.ayar[ad], liste, (v) => e.ayarla({ [ad]: v }), { 'aria-label': baslik }) : deger(liste, d.ayar[ad])))))),
@@ -124,14 +153,16 @@ function oyunAyarlari(d, e, yoneticiyim) {
   ];
 }
 
-function telefonAyarlari(e) {
+function telefonListesi(e, sesli) {
   const satir = (ad, baslik) => h('div', {}, h('dt', {}, baslik), h('dd', {}, anahtar(ayarDegeri(ad) !== 'kapali', baslik, (v) => e.tercih(ad, v ? 'acik' : 'kapali'))));
-  return bolum('telefon', 'Bu telefonun ayarları', e,
-    h('dl.kurallar', {},
-      h('div', {}, h('dt', {}, 'Ses düzeyi'), h('dd', {}, secenek(ayarDegeri('duzey'), [['kisik', 'kısık'], ['orta', 'orta'], ['yuksek', 'yüksek']], (v) => e.tercih('duzey', v), { 'aria-label': 'Ses düzeyi' }))),
-      satir('ortam', 'Gece ve gündüz sesi'),
-      satir('titresim', 'Titreşim')));
+  return h('dl.kurallar', {},
+    sesli && h('div', {}, h('dt', {}, 'Ses'), h('dd', {}, anahtar(sesAcik(), 'Ses', e.ses))),
+    h('div', {}, h('dt', {}, 'Ses düzeyi'), h('dd', {}, secenek(ayarDegeri('duzey'), [['kisik', 'kısık'], ['orta', 'orta'], ['yuksek', 'yüksek']], (v) => e.tercih('duzey', v), { 'aria-label': 'Ses düzeyi' }))),
+    satir('ortam', 'Saz, kuş ve gece sesleri'),
+    satir('titresim', 'Titreşim'));
 }
+
+const telefonAyarlari = (e) => bolum('telefon', 'davul', 'Bu telefonun ayarları', e, telefonListesi(e));
 
 function rollereGit() {
   const b = document.querySelector('.bolum');
@@ -147,7 +178,7 @@ export function lobi(d, e) {
       h('div', {},
         h('p', {}, 'Oda kodu'),
         h('p.odakodu', {}, d.kod),
-        cizgisiz('Bağlantıyı gönder', e.paylas)),
+        cizgisiz([im('guvercin'), 'Bağlantıyı gönder'], e.paylas, { class: 'baglanti simgeli' })),
       h('button.qr', { type: 'button', 'aria-label': 'Kodu büyüt', onclick: (o) => o.currentTarget.classList.toggle('buyuk') },
         qr(e.adres(d.kod)))),
     h('div.satir', {}, h('h2', {}, n === 1 ? 'Şimdilik yalnızsın' : `${n} kişi geldi`),
@@ -244,7 +275,7 @@ export function sabah(d) {
   const v = kisi(d, d.haber.avlanan);
   return h('section.haber.safak', {},
     h('header.ust', {}, h('span', {}, `${d.gece}. sabah`), sayac()),
-    o && h('div.basili', {}, foto(o), v && foto(v)),
+    o ? h('div.basili', {}, foto(o), v && foto(v)) : h('div.basili', {}, im('fener', 144)),
     h('h1', {}, o ? OLUM[(d.gece + d.el) % OLUM.length](o.ad) : 'Bu gece kimse eksilmedi.'),
     h('p', {}, o ? neydi(o) : 'Vampirler anlaşamadı, geç kaldı ya da hekim yetişti.'),
     v && h('p', {}, `Son kurşun boşa gitmedi: ${v.ad} de öldü. ${neydi(v)}`),
@@ -264,7 +295,7 @@ export function tartisma(d, e, istedim) {
     h('footer.dip', {},
       d.ben.canli
         ? [h('p', {}, `Oylama için ${gerek} kişi istemeli, şu an ${d.veren}.`),
-          dugme(istedim ? 'Oylamayı istedin' : 'Oylamaya geç', e.oylamaIste, { disabled: istedim })]
+          dugme([im('sandik'), istedim ? 'Oylamayı istedin' : 'Oylamaya geç'], e.oylamaIste, { disabled: istedim })]
         : h('p', {}, 'Elendin. Bildiklerini kendine sakla.')));
 }
 
@@ -275,7 +306,7 @@ export function oylama(d, e, secili, verildi) {
     h('header.ust', {}, h('h1', {}, 'Köyden kim gitsin?'), sayac()),
     h('div.adaylar', {}, digerleri.map((o) => h('button.aday', {
       type: 'button', disabled: !d.ben.canli, 'aria-pressed': String(secili === o.id), onclick: () => e.adaySec(o.id),
-    }, foto(o), h('span.ad', {}, o.ad)))),
+    }, foto(o), h('span.ad', {}, o.ad), verildi === o.id && h(`span.muhur${e.tazeOy() ? '.taze' : ''}`, {}, im('sandik', 40))))),
     h('footer.dip', {},
       h('p', {}, `Oy veren: ${d.veren} / ${canli.length}`),
       d.ben.canli

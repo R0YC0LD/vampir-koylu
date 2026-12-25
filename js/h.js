@@ -11,6 +11,13 @@ export function h(etiket, nitelik = {}, ...cocuk) {
   return el;
 }
 
+const SIMGELER = ['ev', 'anahtar', 'kitap', 'cark', 'davul', 'can', 'guvercin', 'saat', 'sandik', 'ay', 'fener', 'carik'];
+
+export function im(ad, boy = 28) {
+  const i = SIMGELER.indexOf(ad);
+  return h('span.im', { 'aria-hidden': 'true', style: `--sutun:${i % 4};--satir:${Math.floor(i / 4)};--boy:${boy}px` });
+}
+
 export function svg(kaynak) {
   const kap = document.createElement('template');
   kap.innerHTML = kaynak;

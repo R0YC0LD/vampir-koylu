@@ -15,6 +15,7 @@ Odayı açan rolleri, vampir sayısını, süreleri, işlem zorluğunu, oyların
 
     npm test
     python test/tarayici.py 10
+    python test/sesler.py
 
 İlki kuralları, ikincisi 10 ayrı telefon ekranında tam bir eli dener (Playwright ve Edge gerekir).
 
