@@ -54,14 +54,15 @@ async function hazirla(adres) {
 }
 
 export function baskilariHazirla(oyuncular) {
+  // Baskıya çevrilemeyen fotoğraf gündüz olduğu gibi görünür, gece parlamasın diye harfe döner.
   for (const { foto: adres } of oyuncular) {
-    if (adres && !baskilar.has(adres)) baskilar.set(adres, hazirla(adres).catch(() => hazir.set(adres, {})));
+    if (adres && !baskilar.has(adres)) baskilar.set(adres, hazirla(adres).catch(() => hazir.set(adres, { gunduz: adres })));
   }
 }
 
 function basili(o, zaman, sinif = '') {
   const kap = h(`span.foto${sinif}`, { 'aria-hidden': 'true' }, basHarf(o.ad));
-  const koy = () => { const adres = hazir.get(o.foto)?.[zaman]; if (adres) kap.replaceChildren(h('img', { src: adres, alt: '' })); };
+  const koy = () => { const adres = hazir.get(o.foto)?.[zaman]; if (adres) kap.replaceChildren(h('img', { src: adres, alt: '', referrerpolicy: 'no-referrer', onerror: () => kap.replaceChildren(basHarf(o.ad)) })); };
   if (hazir.has(o.foto)) koy(); else baskilar.get(o.foto)?.then(koy);
   return kap;
 }
