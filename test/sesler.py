@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -30,7 +31,12 @@ ISLE = """async (kod) => {
   return [tepe, Math.sqrt(kare / v.length), kotu, btoa(ikili)];
 }"""
 try:
-    time.sleep(3)
+    for _ in range(60):
+        try:
+            urllib.request.urlopen("http://localhost:5190/")
+            break
+        except OSError:
+            time.sleep(.25)
     import wave
     with sync_playwright() as p:
         t = p.chromium.launch(channel="msedge")
