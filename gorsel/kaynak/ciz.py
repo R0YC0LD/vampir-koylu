@@ -194,6 +194,7 @@ GECE = ("#1B211F", "#3A433F", "#555D55")
 
 def main():
     (CIKTI / "kenarsuyu.svg").write_text(kenarsuyu("#26302B", "#8C2F55", "#D9DED2"), encoding="utf8")
+    (CIKTI / "bohca-gunduz.svg").write_text(bohca(*GUNDUZ[1:], GUNDUZ[0]), encoding="utf8")
     (CIKTI / "bohca-gece.svg").write_text(bohca("#6F776E", "#858B80", "#262D2A"), encoding="utf8")
     rozet = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">{yarasa(48, 48, 46, "#fff")}</svg>'
     with sync_playwright() as p:
@@ -224,6 +225,7 @@ def main():
             (CIKTI / f"{k}-{ad}.png").unlink()
     portreler()
     simgeler()
+    motifler()
     print("ışıklı pencereler:", ISIKLI)
 
 
@@ -243,14 +245,45 @@ def portreler():
     portre("muhtar", Image.open(Path(__file__).parent / "muhtar-asil.png").convert("RGB").resize((512, 512), Image.LANCZOS))
 
 
-def portre(ad, k):
+def paylar(k):
+    """Her pikselde bez, ceviz ve kökboyanın payı."""
     import numpy as np
-    from PIL import Image, ImageFilter
+    from PIL import ImageFilter
     p = np.asarray(k.filter(ImageFilter.GaussianBlur(1.2))).astype(float)
     renk = np.array([[int(c[j:j+2], 16) for j in (1, 3, 5)] for c in ("#D0CDBE", "#26302B", "#7D2F49")], float)
     uzak = np.stack([((p - c)**2).sum(-1) for c in renk], -1)
     pay = np.exp(-(uzak - uzak.min(-1, keepdims=True)) / 900)
-    pay /= pay.sum(-1, keepdims=True)
+    return pay / pay.sum(-1, keepdims=True)
+
+
+def motifler():
+    """motifler-asil.png 4x3 olay, hüküm ve lakap motifleri. Bezi saydam, iki tonda basılır."""
+    import numpy as np
+    from PIL import Image, ImageOps
+    t = Image.open(Path(__file__).parent / "motifler-asil.png").convert("RGB")
+    g, y, k = t.width // 4, t.height // 3, 240
+    for ton, (ana, vurgu) in (("gunduz", GUNDUZ[1:]), ("gece", ("#6F776E", "#858B80"))):
+        tabaka = Image.new("RGBA", (4 * k, 3 * k))
+        # Gece ekranlarında yalnızca beş olay motifi geçer.
+        for i in range(12 if ton == "gunduz" else 5):
+            sx, sy = i % 4, i // 4
+            # Çınarın yaprakları testinin hücresine taşıyor.
+            sol, sag = -28 * (i == 11), -28 * (i == 10)
+            pay = paylar(t.crop((sx * g + sol, sy * y, sx * g + g + sag, sy * y + y)))
+            murekkep = pay[..., 1:] / np.maximum(pay[..., 1:].sum(-1, keepdims=True), 1e-6)
+            renk = np.array([[int(c[j:j+2], 16) for j in (1, 3, 5)] for c in (ana, vurgu)], float)
+            alfa = (1 - pay[..., :1]) * 255
+            r = Image.fromarray(np.concatenate([murekkep @ renk, alfa], -1).round().astype("uint8"), "RGBA")
+            kutu = r.getchannel("A").point(lambda v: 255 if v > 90 else 0).getbbox()
+            r = ImageOps.contain(r.crop(kutu), (k - 12, k - 12), Image.LANCZOS)
+            tabaka.paste(r, (sx * k + (k - r.width) // 2, sy * k + (k - r.height) // 2))
+        tabaka.save(CIKTI / f"motifler-{ton}.webp", quality=60, alpha_quality=60, method=6)
+
+
+def portre(ad, k):
+    import numpy as np
+    from PIL import Image
+    pay = paylar(k)
     for ton, palet in (("gunduz", GUNDUZ), ("gece", ("#262D2A", "#6F776E", "#858B80"))):
         hedef = np.array([[int(c[j:j+2], 16) for j in (1, 3, 5)] for c in palet], float)
         r = Image.fromarray((pay @ hedef).round().astype("uint8"))

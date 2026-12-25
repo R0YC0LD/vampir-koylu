@@ -1,8 +1,9 @@
 import { h } from './h.js';
 
-const TONLAR = [[38, 45, 42], [67, 75, 70], [100, 107, 99], [133, 139, 128]];
-const KENAR = 72;
+const GECE = [[38, 45, 42], [67, 75, 70], [100, 107, 99], [133, 139, 128]];
+const GUNDUZ = [[38, 48, 43], [85, 96, 90], [169, 177, 163], [236, 238, 229]];
 const baskilar = new Map();
+const hazir = new Map();
 
 const basHarf = (ad) => (ad.trim()[0] ?? '?').toLocaleUpperCase('tr');
 
@@ -17,18 +18,18 @@ function yukle(adres) {
   });
 }
 
-// Fotoğrafı dört koyu tona, her tondan eşit miktarda olacak biçimde indirir.
-// Böylece açık renkli bir fotoğraf karanlıkta diğerlerinden fazla parlamaz.
-async function bas(adres) {
-  const img = await yukle(adres);
-  const tuval = h('canvas', { width: KENAR, height: KENAR });
+// Fotoğraf dört tona, her tondan eşit miktarda olacak biçimde indirilir. Gündüz köyün
+// baskılarıyla aynı dili konuşur, gece açık bir fotoğraf karanlıkta diğerlerinden fazla parlamaz.
+function bas(img, kenar, tonlar) {
+  const tuval = h('canvas', { width: kenar, height: kenar });
   const c = tuval.getContext('2d', { willReadFrequently: true });
   const k = Math.min(img.naturalWidth, img.naturalHeight);
-  c.drawImage(img, (img.naturalWidth - k) / 2, (img.naturalHeight - k) / 2, k, k, 0, 0, KENAR, KENAR);
-  const pikseller = c.getImageData(0, 0, KENAR, KENAR);
+  c.imageSmoothingQuality = 'high';
+  c.drawImage(img, (img.naturalWidth - k) / 2, (img.naturalHeight - k) / 2, k, k, 0, 0, kenar, kenar);
+  const pikseller = c.getImageData(0, 0, kenar, kenar);
   const p = pikseller.data;
   const sayim = new Uint32Array(256);
-  const gri = new Uint8Array(KENAR * KENAR);
+  const gri = new Uint8Array(kenar * kenar);
   for (let i = 0; i < gri.length; i++) {
     gri[i] = 0.299 * p[i * 4] + 0.587 * p[i * 4 + 1] + 0.114 * p[i * 4 + 2];
     sayim[gri[i]]++;
@@ -39,34 +40,31 @@ async function bas(adres) {
     toplam += sayim[v];
   }
   for (let i = 0; i < gri.length; i++) {
-    const t = TONLAR[ton[gri[i]]];
+    const t = tonlar[ton[gri[i]]];
     p[i * 4] = t[0]; p[i * 4 + 1] = t[1]; p[i * 4 + 2] = t[2]; p[i * 4 + 3] = 255;
   }
   c.putImageData(pikseller, 0, 0);
-  return tuval.toDataURL();
+  return new Promise((tamam) => { tuval.toBlob((b) => tamam(b && URL.createObjectURL(b))); });
+}
+
+async function hazirla(adres) {
+  const img = await yukle(adres);
+  const [gece, gunduz] = await Promise.all([bas(img, 72, GECE), bas(img, 320, GUNDUZ)]);
+  hazir.set(adres, { gece, gunduz });
 }
 
 export function baskilariHazirla(oyuncular) {
-  for (const { foto } of oyuncular) {
-    if (foto && !baskilar.has(foto)) baskilar.set(foto, bas(foto).catch(() => null));
+  for (const { foto: adres } of oyuncular) {
+    if (adres && !baskilar.has(adres)) baskilar.set(adres, hazirla(adres).catch(() => hazir.set(adres, {})));
   }
 }
 
-export function geceFoto(o) {
-  const kap = h('span.foto', { 'aria-hidden': 'true' }, basHarf(o.ad));
-  baskilar.get(o.foto)?.then((veri) => {
-    if (veri) kap.replaceChildren(h('img', { src: veri, alt: '' }));
-  });
+function basili(o, zaman, sinif = '') {
+  const kap = h(`span.foto${sinif}`, { 'aria-hidden': 'true' }, basHarf(o.ad));
+  const koy = () => { const adres = hazir.get(o.foto)?.[zaman]; if (adres) kap.replaceChildren(h('img', { src: adres, alt: '' })); };
+  if (hazir.has(o.foto)) koy(); else baskilar.get(o.foto)?.then(koy);
   return kap;
 }
 
-export function foto(o) {
-  const kap = h('span.foto', { 'aria-hidden': 'true' }, basHarf(o.ad));
-  if (o.foto) {
-    const img = h('img', {
-      src: o.foto, alt: '', referrerpolicy: 'no-referrer', crossorigin: 'anonymous', onerror: () => img.remove(),
-    });
-    kap.append(img);
-  }
-  return kap;
-}
+export const geceFoto = (o) => basili(o, 'gece');
+export const foto = (o, sinif) => basili(o, 'gunduz', sinif);

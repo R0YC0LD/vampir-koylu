@@ -1,4 +1,6 @@
 import { h, svg } from './h.js';
+import { hareketsiz } from './tercih.js';
+import { ROLLER } from './roller.js';
 
 const KANAT = 'M0-12C4-22 7-25 9-31L15-22C36-44 68-46 100-28C84-22 78-10 78 4C66-6 54-4 47 8C38-2 24 0 16 12L0 32Z';
 // Köy katmanı hafif saydamdır, güneş ve ay tepe çizgisinin altında kesilir.
@@ -35,7 +37,7 @@ const karanfil = `<g class="cicek">${[-72, -36, 0, 36, 72].map((a) => `<path d="
 
 // Oyun sonunda bir kez: köy kazanınca karanfil yağar, vampir kazanınca yarasalar kalkar.
 export function sacil(kazanan) {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (hareketsiz() || kazanan === 'deli') return;
   const n = kazanan === 'vampir' ? 12 : 20;
   const kap = h(`div.sacilan.${kazanan}`, { 'aria-hidden': 'true' }, Array.from({ length: n }, (_, i) => {
     const el = svg(kazanan === 'vampir'
@@ -48,13 +50,47 @@ export function sacil(kazanan) {
   setTimeout(() => kap.remove(), 6200);
 }
 
+const sisSeridi = (y, sinif) => `<path class="sis ${sinif}" d="M-80 ${y}q90-34 180 0t180 0t180 0t180 0t180 0t180 0t180 0v52q-90 34-180 0t-180 0t-180 0t-180 0t-180 0t-180 0t-180 0Z"/>`;
+const bayraklar = Array.from({ length: 13 }, (_, i) => {
+  const t = (i + 0.5) / 13;
+  const x = 120 + 830 * t;
+  const y = 712 + 4 * 74 * t * (1 - t);
+  return `<path class="bayrak" style="--i:${i}" d="M${x - 19} ${y}h38l-19 44Z"/>`;
+}).join('');
+
+// Geceye özgü ekler. Yalnızca herkesin gördüğü olaydan çizilir.
+const OLAY_CIZIMI = {
+  dolunay: yarasa('ucan bir') + yarasa('ucan dort'),
+  sis: sisSeridi(700, 's1') + sisSeridi(820, 's2') + sisSeridi(950, 's3'),
+  dugun: `<path class="ip" pathLength="1" d="M120 710Q535 860 950 710"/>${bayraklar}`,
+  kisa_gun: '',
+  gizli_sandik: '<svg class="tarladaki" x="620" y="930" width="230" height="230" viewBox="0 240 240 240"><image href="gorsel/motifler-gece.webp" width="960" height="720"/></svg>',
+};
+
 // Gündüz sahnesi geceye karışır, ay tepelerin ardından çıkar, ışıklar yanar.
-export function geceSahnesi(gecis) {
-  return h(`div.sahne${gecis ? '.kararan' : ''}`, { 'aria-hidden': 'true' },
-    svg(katmanlar('gece', isiklar + yarasa('ucan bir') + yarasa('ucan iki') + yarasa('ucan uc'))),
+export function geceSahnesi(gecis, olay) {
+  return h(`div.sahne${gecis ? '.kararan' : ''}${olay ? `.${olay}` : ''}`, { 'aria-hidden': 'true' },
+    svg(katmanlar('gece', isiklar + (OLAY_CIZIMI[olay] ?? '') + yarasa('ucan bir') + yarasa('ucan iki') + yarasa('ucan uc'))),
     gecis && svg(katmanlar('gunduz', '')));
 }
 
+// Kökboya sıçraması. Tohum aynı kaldıkça lekeler aynı yere düşer.
+export function lekeler(tohum) {
+  let t = [...tohum].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  const r = () => { t = (t * 1664525 + 1013904223) >>> 0; return t / 2 ** 32; };
+  return svg(`<svg class="lekeler" viewBox="-100 -100 200 200" aria-hidden="true">${Array.from({ length: 14 }, (_, i) => {
+    const a = (i / 14 + r() * 0.05) * 360;
+    const uzak = 66 + r() * 30;
+    const b = 2 + r() * 5;
+    return `<g transform="rotate(${a.toFixed(1)}) translate(${uzak.toFixed(1)} 0)"><ellipse class="leke" rx="${(b * (1 + r())).toFixed(1)}" ry="${b.toFixed(1)}"/></g>`;
+  }).join('')}</svg>`);
+}
+
+export const iplik = () => svg('<svg class="iplik" viewBox="0 0 64 48" aria-hidden="true"><path pathLength="1" d="M0 12C16 40 44 44 64 16"/></svg>');
+
+// Rol görseli yalnızca sahibine inerse geç açılması rolü ele verir, hepsi herkese önceden iner.
 export function sahneleriYukle() {
-  for (const z of ['gunduz', 'gece']) for (const k of ['gok', 'ay', 'koy']) new Image().src = `gorsel/${k}-${z}.webp`;
+  const adresler = [...['gunduz', 'gece'].flatMap((z) => [...['gok', 'ay', 'koy'].map((k) => `${k}-${z}`), `motifler-${z}`]),
+    ...Object.keys(ROLLER).map((r) => `rol-${r}-gece`)];
+  for (const ad of adresler) new Image().src = `gorsel/${ad}.webp`;
 }

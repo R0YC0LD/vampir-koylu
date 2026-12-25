@@ -29,7 +29,15 @@ Başlık Inknut Antiqua 600, gövde ve sayılar Asap 400/600. Boyutlar 14/16/20/
 ## Ölçü ve hareket
 Aralık 4'ün katları, kenar 16. Köşe 4. Dokunma hedefi en az 48. Basma 160 ms, geçiş 240 ms, sahne 600 ms, `cubic-bezier(.2,.7,.2,1)`. `prefers-reduced-motion` açıkken geçiş yok.
 
-Hareketin dili kalıp baskıdır: yeni gelen, ölen ve giden kişi kumaşa basılır gibi yerine oturur. Akşam gündüz sahnesi geceye karışır, ay doğar, pencereler yanar, yarasalar geçer. Oylar tek tek açılır, karar en son gelir.
+Hareketin dili kalıp baskıdır. Ihlamur kalıp iner, 190 ms'de değer, kalkınca altında baskı kalır (`vurus`). Sesler değme anına kurulur. Sabah ölenler 1,1 saniye arayla basılır, oylar sandıktan tek tek düşer, karar en son gelir. Kurşun ve oylamayla gidende kökboya sıçrar, sevdalının ardından ip çekilir. Akşam gündüz sahnesi geceye karışır; dolunay, sis, düğün, kısa gün ve gizli sandık sahnede görünür. Efektler yalnızca herkesin bildiği olaydan çizilir.
+
+Aynı faz yeniden kurulursa hareketler baştan değil, kaldığı yerden sürer. Oy dökümünde sayı yazılmaz, muhtarın iki oyu belli olur.
+
+## Fotoğraflar
+Gündüz dört tonlu baskıdır (`#26302B #55605A #A9B1A3 #ECEEE5`), gece dört koyu ton. İndirilemeyen fotoğrafın yerine baş harf gelir. 88 piksel ve üstünde çerçevelenir. Ölenin üstüne kökboya çapraz çekilir.
+
+## Motifler
+On iki olay, hüküm ve lakap çizimi `motif(ad, boy)` ile konur. Kaynak `gorsel/kaynak/motifler-asil.png`; gece tabakasında yalnızca beş olay vardır.
 
 ## Rol portreleri
 On iki rol ve sevdalılar aynı üç renkli ahşap baskı dilindedir. Kaynak `gorsel/kaynak/roller-asil.png`, `muhtar-asil.png` ve `yeni-roller-asil.png`, palete çekme `ciz.py`. Lobide ve oyun sonunda gündüz tonları, rol ekranında gece tonları kullanılır. Gece hesap ekranında portre gösterilmez.

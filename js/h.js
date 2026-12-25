@@ -18,6 +18,13 @@ export function im(ad, boy = 28) {
   return h('span.im', { 'aria-hidden': 'true', style: `--sutun:${i % 4};--satir:${Math.floor(i / 4)};--boy:${boy}px` });
 }
 
+const MOTIFLER = ['dolunay', 'sis', 'dugun', 'kisa_gun', 'gizli_sandik', 'esit', 'kapi', 'gececi', 'bilge', 'hesapci', 'talihsiz', 'eski'];
+
+export function motif(ad, boy = 56) {
+  const i = MOTIFLER.indexOf(ad);
+  return h('span.motif', { 'aria-hidden': 'true', style: `--sutun:${i % 4};--satir:${Math.floor(i / 4)};--boy:${boy}px` });
+}
+
 export function svg(kaynak) {
   const kap = document.createElement('template');
   kap.innerHTML = kaynak;

@@ -181,7 +181,7 @@ try:
                 cek(x, "14b-oylama-verildi")
         for x in s:
             x.wait_for_selector(".haber", timeout=10000)
-        ilk.wait_for_timeout(700 + min(N * 260, 3600) + 300)
+        ilk.wait_for_timeout(900 + min(N * 260, 3600) + 1100)
         cek(ilk, "15-sonuc")
         assert "Rolü: Vampir" in ilk.text_content(".haber")
         if len(vampir) == 1:

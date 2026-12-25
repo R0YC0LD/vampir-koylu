@@ -1,7 +1,7 @@
 import { oturum, girisYap, cikisYap, cagir } from './sunucu.js';
 import * as ekran from './ekranlar.js';
 import * as ses from './ses.js';
-import { ayarDegeri, ayarYaz } from './tercih.js';
+import { ayarDegeri, ayarYaz, hareketsiz } from './tercih.js';
 import { baskilariHazirla } from './baski.js';
 import { sahneleriYukle, sacil } from './sahne.js';
 import { dengeTahmini } from './denge.js';
@@ -30,11 +30,14 @@ let cizilen = '';
 let sonFaz = null;
 let sonKisi = 0;
 let sonSaniye = null;
+let tahminim = {};
 let secim = { yer: '', hedef: undefined, verildi: undefined };
 let kilit = null;
 let girisli = false;
 let oyAni = -1e4;
-let siradaki;
+let sahneAdi;
+let sahneBasi = 0;
+let puanSayildi = 0;
 let karne = null;
 let gelenler = null;
 let tanidik = new Set();
@@ -66,29 +69,56 @@ async function dene(is) {
 
 const ortamTuru = () => (!d || d.faz === 'lobi' || d.faz === 'bitti' ? 'menu' : document.body.dataset.zaman);
 
-function yerlestir(dugum, zaman, gecisli) {
-  siradaki = () => {
-    document.body.dataset.zaman = zaman;
-    document.querySelector('meta[name=theme-color]').content = zaman === 'gece' ? '#1B211F' : '#D9DED2';
-    kok.replaceChildren(dugum);
-    ses.ortamiAyarla(ortamTuru());
-    sayaclariYaz();
-  };
-  const hareketsiz = matchMedia('(prefers-reduced-motion: reduce)').matches || document.hidden;
-  if (!gecisli || hareketsiz || !document.startViewTransition) { siradaki(); return; }
-  // Eski ekranın görüntüsünde açık rol kalmasın.
-  document.body.classList.remove('tutuluyor');
-  document.documentElement.classList.add('gecis');
+// Eski ekran kumaş gibi yukarı çekilir. Yeni ekran altında hemen hazırdır, dokunuş beklemez.
+function kumasiCek(eski, eskiZaman, yeniZaman) {
+  document.querySelectorAll('.cekilen, #serit').forEach((x) => x.remove());
+  // Çekilen ekranda açık rol kalmasın.
+  eski.querySelectorAll('.bohca .acik').forEach((x) => x.remove());
+  eski.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id'));
+  const kap = document.createElement('div');
+  kap.className = 'cekilen';
+  kap.dataset.zaman = eskiZaman;
+  kap.inert = true;
+  eski.style.marginTop = `${-scrollY}px`;
+  kap.append(eski);
+  const parcalar = [[kap, [{ clipPath: 'inset(0)' }, { clipPath: 'inset(0 0 100%)' }]]];
+  // Gece ışığı yandaki telefondan fark edilmesin diye yazma suyu yalnızca gündüze geçerken.
+  if (yeniZaman === 'gunduz') {
+    const serit = document.createElement('div');
+    serit.id = 'serit';
+    parcalar.push([serit, [{ transform: 'translateY(100dvh)' }, { transform: 'translateY(-40px)' }]]);
+  }
+  for (const [el, kareler] of parcalar) {
+    document.body.append(el);
+    el.animate(kareler, { duration: 560, easing: 'cubic-bezier(.5, 0, .2, 1)', fill: 'forwards' }).finished.finally(() => el.remove());
+  }
   ses.kumas();
-  const gecis = document.startViewTransition(() => siradaki());
-  gecis.ready.catch(() => {});
-  gecis.finished.finally(() => document.documentElement.classList.remove('gecis'));
+}
+
+function yerlestir(dugum, zaman, gecisli) {
+  const eski = kok.firstElementChild;
+  if (gecisli && eski && !hareketsiz() && !document.hidden) {
+    document.body.classList.remove('tutuluyor');
+    kumasiCek(eski, document.body.dataset.zaman, zaman);
+  }
+  document.body.dataset.zaman = zaman;
+  document.querySelector('meta[name=theme-color]').content = zaman === 'gece' ? '#1B211F' : '#D9DED2';
+  kok.replaceChildren(dugum);
+  // Aynı sahne yeniden kurulursa hareketler baştan değil, kaldığı yerden sürer.
+  const ad = d ? `${d.el}/${d.gece}/${d.faz}` : 'menu';
+  if (ad !== sahneAdi) { sahneAdi = ad; sahneBasi = d && sonFaz === null ? -1e6 : performance.now(); }
+  if (d && d.faz !== 'lobi' && d.faz !== 'oylama') {
+    for (const a of kok.getAnimations({ subtree: true })) if (a instanceof CSSAnimation) a.currentTime = performance.now() - sahneBasi;
+  }
+  ses.ortamiAyarla(ortamTuru());
+  sayaclariYaz();
 }
 
 function sayfaGoster(kod) {
   const sayfa = history.state?.sayfa;
   const degisti = sayfaGoster.son !== undefined && sayfaGoster.son !== (sayfa ?? '');
   sayfaGoster.son = sayfa ?? '';
+  sahneAdi = undefined;
   const dugum = sayfa ? ekran[sayfa](eylem) : girisli ? ekran.kapi(eylem, kod) : ekran.giris(eylem, webview);
   yerlestir(dugum, 'gunduz', degisti);
   if (degisti) scrollTo(0, 0);
@@ -99,18 +129,26 @@ function kapiyiGoster(kod) {
   clearTimeout(zamanlayici);
   d = null; cizilen = ''; gelenler = null; sonFaz = null; gosterilenNo = istekNo;
   localStorage.removeItem('oda');
+  kilit?.release();
   sayfaGoster(kod);
 }
 
 const GECE_FAZLARI = ['rol', 'aksam', 'gece'];
 
+const gun = () => `${d.kod}/${d.el}/${d.gece}`;
+
 function ciz() {
+  // Vampirin ve uşağın tahminini sunucu saymaz. Telefonları yine de herkesinki gibi görünsün,
+  // yandaki kişi seçimin kaybolduğuna bakıp rolünü anlamasın.
+  if (!d.ben.canli && tahminim.gun === gun()) d.ben.tahmin ??= tahminim.hedef;
   if (secim.yer !== yer()) secim = { yer: yer(), hedef: d.secimim?.hedef, verildi: d.secimim ? d.secimim.hedef : undefined };
   const izleyici = !d.ben.rol && d.faz !== 'lobi' && d.faz !== 'bitti';
-  const { kalan_ms, dolgu, secimim, ...gorunen } = d;
-  if (GECE_FAZLARI.includes(d.faz)) gorunen.oyuncular = gorunen.oyuncular.map(({ burada, ...o }) => o);
-  const imza = JSON.stringify([gorunen, d.faz === 'gece' ? null : secim, ses.sesAcik(), bildirimDurumu(),
+  const { kalan_ms, dolgu, secimim, veren, ...gorunen } = d;
+  if (d.faz !== 'lobi') gorunen.oyuncular = gorunen.oyuncular.map(({ burada, ...o }) => o);
+  const imza = JSON.stringify([gorunen, d.faz !== 'gece' && [secim.yer, secim.verildi], ses.sesAcik(), bildirimDurumu(),
     ...['duzey', 'ortam', 'titresim'].map(ayarDegeri), d.faz === 'lobi' && eylem.denge()]);
+  const damgalar = kok.querySelector('[data-veren]');
+  if (damgalar && d.veren !== null && damgalar.childElementCount && imza === cizilen) damgalar.replaceWith(ekran.verenler(d));
   if (imza === cizilen) return;
   // Açık bir seçim listesi, biri katıldı diye kapanmasın.
   if (d.faz === 'lobi' && sonFaz === 'lobi' && document.activeElement?.tagName === 'SELECT') return;
@@ -132,6 +170,31 @@ function ciz() {
   if (sonFaz === d.faz) scrollTo(0, kaydirma);
 }
 
+// Kalıp yere değdiği anda çalar. Faz bu arada geçtiyse susar.
+function sesKur(an, cal) {
+  const buYer = yer();
+  setTimeout(() => { if (d && yer() === buYer && !document.hidden) cal(); }, an + (hareketsiz() ? 0 : ekran.DEGME));
+}
+
+// Puan durumu ilk göründüğünde eldeki kazanç eskinin üstüne sayılır.
+function puanlariSay() {
+  if (puanSayildi === d.el || hareketsiz()) return;
+  const liste = kok.querySelector('.puanlar');
+  new IntersectionObserver(([g], izleyen) => {
+    if (!g.isIntersecting) return;
+    izleyen.disconnect();
+    if (puanSayildi === d?.el) return;
+    puanSayildi = d?.el;
+    [...liste.querySelectorAll('[data-once]')].forEach((el, i) => {
+      const son = Number(el.textContent);
+      let k = Number(el.dataset.once);
+      if (k === son) return;
+      el.textContent = k;
+      setTimeout(function say() { el.textContent = ++k; if (el.isConnected) ses.tik(); if (k < son) setTimeout(say, 130); }, 400 + i * 90);
+    });
+  }, { threshold: 0.4 }).observe(liste);
+}
+
 function fazDegisti() {
   scrollTo(0, 0);
   document.body.classList.remove('tutuluyor');
@@ -142,13 +205,14 @@ function fazDegisti() {
   } else if (d.faz === 'gece') {
     bildirimleriTopla();
   } else if (d.faz === 'sabah') {
-    if (d.haber.kurban) ses.can(); else ses.huzur();
+    ekran.sabahAnlari(d).forEach((an, i) => sesKur(an, i ? ses.davul : d.haber.kurban ? ses.can : ses.huzur));
   } else if (d.faz === 'sonuc') {
-    const hukum = yer();
-    setTimeout(() => { if (d && yer() === hukum) ses.davul(); }, ekran.HUKUM_GECIKMESI(d));
+    ekran.oyAnlari(d).forEach((an) => sesKur(an - ekran.DEGME, ses.tik));
+    sesKur(ekran.hukumAni(d), ses.davul);
   } else if (d.faz === 'bitti') {
     ses.ezgi(d.kazanan);
     sacil(d.kazanan);
+    puanlariSay();
   }
 }
 
@@ -221,6 +285,7 @@ function sayaclariYaz() {
 }
 
 async function uyanikTut() {
+  if (d?.faz === 'bitti') { kilit?.release(); return; }
   if (kilit && !kilit.released) return;
   if (document.visibilityState !== 'visible' || !d || d.faz === 'bitti') return;
   kilit = await navigator.wakeLock?.request('screen').catch(() => null);
@@ -326,7 +391,12 @@ const eylem = {
     for (const k of kok.querySelectorAll('.kart')) k.setAttribute('aria-pressed', String(k === kart));
     dene(() => hamle(id));
   },
-  adaySec: (id) => { secim.hedef = id; ciz(); },
+  // Ekranı baştan kurmadan işaretle, basılmakta olan düğme yerinden oynamasın.
+  adaySec: (id) => {
+    secim.hedef = id;
+    kok.querySelectorAll('.aday').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === id)));
+    kok.querySelector('.ikili').replaceWith(ekran.oyDugmeleri(eylem, secim.hedef, secim.verildi));
+  },
   oyVer: (id) => dene(async () => {
     const buYer = secim.yer;
     await hamle(id);
@@ -336,6 +406,7 @@ const eylem = {
   }),
   tahminEt: (p_hedef) => dene(async () => {
     d.ben.tahmin = p_hedef;
+    tahminim = { gun: gun(), hedef: p_hedef };
     ciz();
     await cagir('tahmin_et', { p_kod: d.kod, p_hedef });
   }),
@@ -363,9 +434,16 @@ addEventListener('click', (olay) => {
 // Uygulama değiştirici önizlemesinde rol ya da gece ekranı görünmesin.
 document.addEventListener('visibilitychange', () => {
   const gizli = document.visibilityState === 'hidden';
-  document.body.classList.toggle('ortulu', gizli);
-  if (gizli) ses.ortamiAyarla(null);
-  else { ses.ortamiAyarla(ortamTuru()); yenile(); }
+  if (gizli) {
+    document.body.classList.add('ortulu');
+    ses.ortamiAyarla(null);
+    return;
+  }
+  // Eski faz bir an görünmesin: örtü taze durum gelince, ağ yoksa en geç bir saniyede kalkar.
+  const ac = () => document.body.classList.remove('ortulu');
+  setTimeout(ac, 1000);
+  yenile().finally(ac);
+  ses.ortamiAyarla(ortamTuru());
 });
 addEventListener('hashchange', () => basla());
 addEventListener('popstate', () => { if (!d && !location.hash) sayfaGoster(); });
