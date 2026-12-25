@@ -40,6 +40,9 @@ h2 { font-size: 20px; line-height: 1.4; }
 ul { list-style: none; }
 .kucuk { font-size: 14px; color: var(--ikincil); }
 .not { font-size: 14px; color: var(--ikincil); }
+a { color: inherit; text-underline-offset: 4px; }
+.metin h2 { margin-bottom: -8px; }
+.giris a { justify-self: start; align-self: flex-start; padding: 12px 0; }
 
 button, input { font: inherit; color: inherit; border-radius: var(--kose); }
 button { cursor: pointer; background: none; border: 0; touch-action: manipulation; }

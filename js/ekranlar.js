@@ -39,7 +39,8 @@ export function giris(e, webview) {
       webview
         ? [h('p.not', {}, 'Bu uygulamanın içindeki tarayıcıda Google girişi çalışmaz. Bağlantıyı kopyalayıp Chrome veya Safari’de aç.'),
           dugme('Bağlantıyı kopyala', e.kopyala)]
-        : h('button.google', { type: 'button', onclick: e.giris }, svg(GOOGLE), 'Google ile giriş yap')));
+        : h('button.google', { type: 'button', onclick: e.giris }, svg(GOOGLE), 'Google ile giriş yap'),
+      h('a.kucuk', { href: 'gizlilik.html' }, 'Gizlilik')));
 }
 
 export function kapi(e, bekleyen) {
