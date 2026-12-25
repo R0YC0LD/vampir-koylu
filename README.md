@@ -2,7 +2,9 @@
 
 Aynı odadaki arkadaşların kendi telefonlarından oynadığı vampir köylü. Google hesabıyla girilir, biri oda açar, diğerleri kodu yazar ya da QR okutur. Rolleri sunucu dağıtır, anlatıcı gerekmez. En az 4 kişi.
 
-Gece herkes aynı ekranı görür: bir işlem ve üstünde sayı yazan fotoğraflı kartlar. Köylü cevabın kartına, vampir kurbanının, hekim koruyacağının, falcı falına bakacağının kartına dokunur. Avcı ve deli gece köylü gibi hesap yapar.
+Gece herkes aynı ekranı görür: bir işlem ve üstünde sayı yazan fotoğraflı kartlar. Köylü cevabın kartına, vampir kurbanının, hekim koruyacağının, falcı falına bakacağının kartına dokunur. Avcı, deli ve muhtar gece köylü gibi hesap yapar.
+
+Elenen köylü gündüzleri gizlice vampir tahmini bırakır. Oyun bitince geceler defterden okunur, puanlar oda boyunca birikir. Uzun vadeli sayılar ve lakaplar menüdeki karnededir.
 
 Odayı açan rolleri, vampir sayısını, süreleri, işlem zorluğunu, oyların ve elenenin rolünün açıklanıp açıklanmayacağını lobide seçer. Vampir sayısı "otomatik" kaldığında kişi sayısına ve açık rollere göre belirlenir. Lobideki kazanma payı `js/denge.js` içindeki benzetimin tahminidir, gerçek oyunlardan ölçülmüş değildir.
 

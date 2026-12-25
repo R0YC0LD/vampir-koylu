@@ -5,7 +5,7 @@ import { bildirimDurumu } from './bildirim.js';
 import { sesAcik } from './ses.js';
 import { ayarDegeri } from './tercih.js';
 import { gunduzSahnesi, geceSahnesi, menuSahnesi } from './sahne.js';
-import { ROLLER, SECMELI, AYARLAR } from './roller.js';
+import { ROLLER, SECMELI, AYARLAR, LAKAPLAR } from './roller.js';
 
 const GOOGLE = `<svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true">
 <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
@@ -61,6 +61,7 @@ export function kapi(e, bekleyen) {
       h('button.dugme.ikincil', { type: 'submit' }, im('anahtar', 26), 'Katıl')),
     h('ul.yolluklar', {},
       yolluk('kitap', 'Nasıl oynanır', () => e.sayfa('nasil')),
+      yolluk('fener', 'Karnem', () => e.sayfa('karne')),
       yolluk('cark', 'Ses ve titreşim', () => e.sayfa('ayarlar')),
       yolluk('carik', 'Hesaptan çık', e.cikis)));
 }
@@ -71,6 +72,7 @@ const AKIS = [
   ['ay', 'Gece', 'Konuşma biter, herkes telefonunu kendine çevirir. Üç tur boyunca herkes bir karta dokunur: köylü işlemin cevabına, vampir kurbanına. Dışarıdan bakan farkı göremez.'],
   ['fener', 'Sabah', 'Gece kimin eksildiği açıklanır. Konuşun, suçlayın, savunun. Rolünü istediğin gibi anlatabilirsin.'],
   ['sandik', 'Oylama', 'Herkes birini seçer. En çok oy alan köyden gider, eşitlikte kimse gitmez.'],
+  ['cark', 'Puan', 'Kazanan 3, tek başına kazanan deli 5 puan alır. Sağ kalana 1, hekimin kurtardığı her cana 1 eklenir. Elenen köylü her gün gizlice bir vampir tahmini bırakır, her doğrusu 1 puandır.'],
 ];
 
 export function nasil(e) {
@@ -82,6 +84,31 @@ export function nasil(e) {
     h('div.kenarsuyu', { 'aria-hidden': 'true' }),
     h('h2', {}, 'Roller'),
     h('ul.rolliste', {}, Object.entries(ROLLER).map(([r, x]) => h('li', {}, portre(r), h('div', {}, h('strong', {}, x.ad), h('p', {}, x.tanim))))));
+}
+
+export function karne(e) {
+  const k = e.karnem();
+  const satir = (ad, deger) => h('div', {}, h('dt', {}, ad), h('dd', {}, deger));
+  return h('section.karne', {},
+    sayfaBasi('Karnem', e),
+    !k ? h('p.not', {}, 'Karne getiriliyor.') : [
+      h('p', {}, k.oyun === 0 ? 'Henüz biten bir elin yok. İlk elden sonra burası dolar.'
+        : `${k.oyun} el oynadın, ${k.kazanma} kez kazandın.${k.lakap ? ` Köyde sana ${LAKAPLAR[k.lakap][0]} diyorlar.` : ''}`),
+      h('dl.kurallar', {},
+        satir('Toplam puan', String(k.puan)),
+        satir('Vampir olduğun el', k.vampir ? `${k.vampir}, ${k.vampir_kazanma} galibiyet` : '0'),
+        satir('Doğru işlem', k.toplam ? `${k.dogru} / ${k.toplam}` : '0'),
+        satir('Gece kurban oluşun', String(k.gece_olum)),
+        satir('Elenince bildiğin vampir', String(k.tahmin))),
+      h('h2', {}, 'Lakaplar'),
+      h('p.not', {}, 'Kazandığın lakap lobide adının altında yazar. Birden fazlası varsa listede üstte olan görünür.'),
+      h('ul.lakaplar', {}, Object.entries(LAKAPLAR).map(([ad, [isim, kosul, ilerleme, hedef]]) => {
+        const n = Math.min(hedef, ilerleme(k));
+        return h('li', { class: n >= hedef ? 'alindi' : null },
+          h('div', {}, h('strong', {}, isim), h('p', {}, kosul)),
+          h('span', {}, n >= hedef ? 'kazandın' : `${n} / ${hedef}`));
+      })),
+    ]);
 }
 
 export function ayarlar(e) {
@@ -170,6 +197,8 @@ function rollereGit() {
   b.scrollIntoView({ behavior: 'smooth' });
 }
 
+const lobiNotu = (d, o) => [o.id === d.yonetici && 'odayı açan', o.lakap && LAKAPLAR[o.lakap][0], d.el > 0 && `${o.puan} puan`].filter(Boolean).join(', ');
+
 export function lobi(d, e) {
   const yoneticiyim = d.yonetici === d.ben.id;
   const n = d.oyuncular.length;
@@ -185,8 +214,7 @@ export function lobi(d, e) {
       h('div.satir', {}, cizgisiz('Ayarlar', rollereGit), sesDugmesi(e))),
     h('ul.kisiler', {}, d.oyuncular.map((o) => h('li', { class: [!o.burada && 'uzakta', e.yeniMi(o.id) && 'yeni'].filter(Boolean).join(' ') || null },
       foto(o),
-      h('span.ad', {}, o.ad),
-      o.id === d.yonetici && h('span.kucuk', {}, 'odayı açan'),
+      h('span.ad', {}, o.ad, lobiNotu(d, o) && h('span.kucuk', {}, lobiNotu(d, o))),
       yoneticiyim && o.id !== d.ben.id
         && h('button.baglanti', { type: 'button', 'aria-label': `${o.ad} çıkar`, onclick: () => e.cikar(o.id) }, 'Çıkar')))),
     BILDIRIM[bildirimDurumu()](e),
@@ -214,6 +242,7 @@ function rolNotu(d) {
     falci: 'Her gece birinin vampir olup olmadığını öğrenirsin.',
     avci: 'Vampirler seni öldürürse birini de sen götürürsün.',
     deli: 'Köyü kandır, oylamayla gitmeyi başar.',
+    muhtar: 'Oylamada senin oyun iki sayılır.',
   }[rol];
 }
 
@@ -282,6 +311,16 @@ export function sabah(d) {
     h('div.kenarsuyu', { 'aria-hidden': 'true' }));
 }
 
+const tahminEder = (d) => !d.ben.canli && ['gece', 'oylama'].includes(d.ben.neden) && d.ben.rol !== 'vampir';
+
+const elenenNotu = (d) => (!tahminEder(d) ? 'Elendin. Bildiklerini kendine sakla.'
+  : d.ben.tahmin ? `Tahminin: ${kisi(d, d.ben.tahmin)?.ad}. Oylama bitene kadar değiştirebilirsin.`
+    : 'Elendin ama puan alabilirsin: sence vampir kim? Kimse görmez.');
+
+const adaylar = (d, sec, secili, kapali, ek = () => null) => h('div.adaylar', {}, yasayanlar(d).filter((o) => o.id !== d.ben.id).map((o) => h('button.aday', {
+  type: 'button', disabled: kapali, 'aria-pressed': String(secili === o.id), onclick: () => sec(o.id),
+}, foto(o), h('span.ad', {}, o.ad), ek(o))));
+
 export function tartisma(d, e, istedim) {
   const canli = yasayanlar(d);
   const gerek = Math.floor(canli.length / 2) + 1;
@@ -291,29 +330,29 @@ export function tartisma(d, e, istedim) {
     h('ul.koy', {}, d.oyuncular.filter((o) => !o.seyirci).map((o) => h('li', { class: o.canli ? null : 'gitti' },
       foto(o), h('span.ad', {}, o.ad), !o.canli && o.rol && h('span.kucuk', {}, rolAdi(o.rol))))),
     d.ben.canli && rolKarti(d, e),
+    tahminEder(d) && [h('h2', {}, 'Tahminin'), adaylar(d, e.tahminEt, d.ben.tahmin, false)],
     h('button.baglanti', { type: 'button', onclick: e.ayrilSor }, 'Oyundan ayrıl'),
     h('footer.dip', {},
       d.ben.canli
         ? [h('p', {}, `Oylama için ${gerek} kişi istemeli, şu an ${d.veren}.`),
           dugme([im('sandik'), istedim ? 'Oylamayı istedin' : 'Oylamaya geç'], e.oylamaIste, { disabled: istedim })]
-        : h('p', {}, 'Elendin. Bildiklerini kendine sakla.')));
+        : h('p', {}, elenenNotu(d))));
 }
 
 export function oylama(d, e, secili, verildi) {
   const canli = yasayanlar(d);
-  const digerleri = canli.filter((o) => o.id !== d.ben.id);
   return h('section.oylama', {},
     h('header.ust', {}, h('h1', {}, 'Köyden kim gitsin?'), sayac()),
-    h('div.adaylar', {}, digerleri.map((o) => h('button.aday', {
-      type: 'button', disabled: !d.ben.canli, 'aria-pressed': String(secili === o.id), onclick: () => e.adaySec(o.id),
-    }, foto(o), h('span.ad', {}, o.ad), verildi === o.id && h(`span.muhur${e.tazeOy() ? '.taze' : ''}`, {}, im('sandik', 40))))),
+    d.ben.canli
+      ? adaylar(d, e.adaySec, secili, false, (o) => verildi === o.id && h(`span.muhur${e.tazeOy() ? '.taze' : ''}`, {}, im('sandik', 40)))
+      : adaylar(d, e.tahminEt, d.ben.tahmin, !tahminEder(d)),
     h('footer.dip', {},
       h('p', {}, `Oy veren: ${d.veren} / ${canli.length}`),
       d.ben.canli
         ? h('div.ikili', {},
           dugme('Boş oy', () => e.oyVer(null), { class: 'dugme ikincil', 'aria-pressed': String(verildi === null) }),
           dugme(verildi && verildi === secili ? 'Oyun alındı' : 'Oyumu ver', () => e.oyVer(secili), { disabled: !secili || verildi === secili }))
-        : h('p', {}, 'Elendin, bu oylamayı izliyorsun.')));
+        : h('p', {}, elenenNotu(d))));
 }
 
 export const HUKUM_GECIKMESI = (d) => (d.haber.oylar.length ? 700 + Math.min(d.haber.oylar.length * 260, 3600) : 1200);
@@ -343,6 +382,26 @@ const SON = {
   deli: ['Deli herkesi kandırdı.', 'Köy onu kendi eliyle gönderdi.', 'deli'],
 };
 
+function defter(d) {
+  const ad = (id) => kisi(d, id)?.ad ?? 'ayrılan biri';
+  const kim = (id) => `${ad(id)} (${rolAdi(kisi(d, id)?.rol).toLocaleLowerCase('tr') || 'bilinmiyor'})`;
+  return h('ol.defter', {}, d.defter.map(({ gece: n, aksam: a, gunduz: g }) => h('li', {},
+    h('h3', {}, `${n}. gece`),
+    h('p', {}, a.hedef ? `Vampirlerin hedefi: ${kim(a.hedef)}. ${a.kurtuldu ? 'Hekim yetişti.' : 'Sabaha çıkmadı.'}` : 'Vampirler kimseyi seçmedi.'),
+    a.korunan && !a.kurtuldu && h('p', {}, `Hekimin koruduğu: ${kim(a.korunan)}.`),
+    a.bakilan && h('p', {}, `Falcının baktığı: ${kim(a.bakilan)}.`),
+    a.avlanan && h('p', {}, `Avcının son kurşunu: ${kim(a.avlanan)}.`),
+    g && h('p', {}, g.giden ? `Oylamayla giden: ${kim(g.giden)}.` : 'Oylamada kimse gitmedi.'))));
+}
+
+function puanDurumu(d) {
+  const sirali = d.oyuncular.filter((o) => o.puan !== null && !o.seyirci).sort((a, b) => b.puan - a.puan);
+  return h('ol.puanlar', {}, sirali.map((o) => h('li', { class: o.id === d.ben.id ? 'benim' : null },
+    h('span.sirasi', {}, String(1 + sirali.filter((x) => x.puan > o.puan).length)),
+    foto(o), h('span.ad', {}, o.ad),
+    h('span.kucuk', {}, `bu el +${o.kazanc}`), h('strong', {}, String(o.puan)))));
+}
+
 export function bitti(d, e) {
   const hesap = new Map(d.hesap.map((x) => [x.id, x]));
   const sira = Object.keys(ROLLER);
@@ -359,6 +418,9 @@ export function bitti(d, e) {
         h('span.rolu', {}, rolAdi(o.rol)),
         portre(o.rol));
     })),
+    h('h2', {}, 'Puan durumu'),
+    puanDurumu(d),
+    d.defter.length > 0 && [h('h2', {}, 'Köyün defteri'), defter(d)],
     cizgisiz('Odadan çık', e.ayril),
     h('footer.dip', {}, d.yonetici === d.ben.id
       ? dugme('Aynı kişilerle yeniden', e.yeniden)

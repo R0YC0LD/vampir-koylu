@@ -32,7 +32,7 @@ Aralık 4'ün katları, kenar 16. Köşe 4. Dokunma hedefi en az 48. Basma 160 m
 Hareketin dili kalıp baskıdır: yeni gelen, ölen ve giden kişi kumaşa basılır gibi yerine oturur. Akşam gündüz sahnesi geceye karışır, ay doğar, pencereler yanar, yarasalar geçer. Oylar tek tek açılır, karar en son gelir.
 
 ## Rol portreleri
-Altı rol aynı üç renkli ahşap baskı dilindedir. Kaynak `gorsel/kaynak/roller-asil.png`, palete çekme `ciz.py`. Lobide ve oyun sonunda gündüz tonları, rol ekranında gece tonları kullanılır. Gece hesap ekranında portre gösterilmez.
+Yedi rol aynı üç renkli ahşap baskı dilindedir. Kaynak `gorsel/kaynak/roller-asil.png` ve `muhtar-asil.png`, palete çekme `ciz.py`. Lobide ve oyun sonunda gündüz tonları, rol ekranında gece tonları kullanılır. Gece hesap ekranında portre gösterilmez.
 
 ## Simgeler
 On iki simge tek tabakadır: `gorsel/simgeler.webp`, kaynağı `gorsel/kaynak/simgeler-asil.png`. Rengi yazıdan alır, `im(ad, boy)` ile konur, 26 pikselin altına inmez. Gece hesap ekranında simge yoktur.

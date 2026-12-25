@@ -21,7 +21,7 @@ test('dört kişiden az oyuncuyla ve yönetici olmadan başlamaz', async () => {
 test('tablolara, iç işlevlere ve bildirim işlevlerine dışarıdan erişilemez', async () => {
   const m = await masa(4);
   for (const rol of ['anon', 'authenticated']) {
-    for (const t of ['oyuncu', 'hamle', 'soru', 'gorus', 'oda', 'profil', 'abonelik', 'vapid', 'bildirim']) {
+    for (const t of ['oyuncu', 'hamle', 'soru', 'gorus', 'oda', 'profil', 'abonelik', 'vapid', 'bildirim', 'defter', 'karne']) {
       await assert.rejects(m.db.transaction(async (x) => {
         await x.exec(`set local role ${rol}`);
         await x.query(`select * from oyun.${t}`);

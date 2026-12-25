@@ -52,7 +52,7 @@ function birEl(n, vampir, roller) {
       const hedef = x.rol === 'vampir' ? sec(digerleri.filter((y) => y.rol !== 'vampir'), () => 1)
         : aciklandi && yakalanan ? yakalanan
           : sec(digerleri, (y) => (y.rol === 'vampir' ? SEZGI : y.rol === 'deli' ? 1.5 : aciklandi && bilinen.has(y) ? 0.05 : 1));
-      oy.set(hedef, (oy.get(hedef) ?? 0) + 1);
+      oy.set(hedef, (oy.get(hedef) ?? 0) + (x.rol === 'muhtar' ? 2 : 1));
     }
     const en = Math.max(...oy.values());
     const onde = [...oy].filter(([, a]) => a === en);

@@ -77,7 +77,7 @@ try:
         cek(s[1], "04-lobi-katilan")
         ilk.click("summary:has-text('Roller')")
         if N >= 8:
-            for ad in ("Avcı", "Deli"):
+            for ad in ("Avcı", "Deli", "Muhtar"):
                 ilk.click(f"[role=switch][aria-label='{ad}']")
                 ilk.wait_for_selector(f"[role=switch][aria-label='{ad}'][aria-checked=true]")
         ilk.wait_for_selector(".denge", timeout=20000)
@@ -105,12 +105,12 @@ try:
             rol[x] = x.locator(".bohca .acik strong").inner_text()
         vampir = [x for x in s if rol[x] == "Vampirsin"]
         bul = lambda ad: next((x for x in s if rol[x] == ad), None)
-        hekim, falci, avci, deli = map(bul, ("Hekimsin", "Falcısın", "Avcısın", "Delisin"))
+        hekim, falci, avci, deli, muhtar = map(bul, ("Hekimsin", "Falcısın", "Avcısın", "Delisin", "Muhtarsın"))
         sade = [x for x in s if rol[x] == "Köylüsün"]
         koylu = [x for x in s if x not in vampir + [hekim, falci]]
-        assert hekim and falci and (N < 8 or (avci and deli)), rol.values()
+        assert hekim and falci and (N < 8 or (avci and deli and muhtar)), rol.values()
         assert len(vampir) == (N // 3 if N >= 8 else (2 * N + 2) // 7), rol.values()
-        for x, ad in ((hekim, "hekim"), (falci, "falci"), (avci, "avci"), (deli, "deli")):
+        for x, ad in ((hekim, "hekim"), (falci, "falci"), (avci, "avci"), (deli, "deli"), (muhtar, "muhtar")):
             if x:
                 cek(x, f"06b-rol-{ad}")
         cek(vampir[0], "06-rol-vampir")
@@ -151,6 +151,8 @@ try:
         assert len(sag) == N - 1
         cek(sag[0], "12-tartisma")
         olu = next(x for x in s if x not in sag)
+        olu.locator(".aday", has=olu.get_by_text(kendi, exact=True)).click()
+        olu.wait_for_selector(".aday[aria-pressed=true]")
         cek(olu, "13-tartisma-elenen")
         falci.locator(".bohca").scroll_into_view_if_needed()
         k = falci.locator(".bohca").bounding_box()
@@ -185,8 +187,20 @@ try:
             ilk.wait_for_selector(".bitti", timeout=20000)
             ilk.wait_for_timeout(2600)
             cek(ilk, "16-bitti")
+            ilk.wait_for_timeout(3500)
+            ilk.screenshot(path=str(CIKTI / f"{N}-16b-bitti-tam.png"), full_page=True)
+            assert "Vampirlerin hedefi: " + hedef in ilk.text_content(".defter")
+            assert olu.locator(".puanlar .benim strong").inner_text() == "4"
             ilk.click("text=Aynı kişilerle yeniden")
             ilk.wait_for_selector(".lobi")
+            assert "puan" in ilk.text_content(".kisiler")
+            cek(ilk, "17-lobi-puanli")
+            olu.wait_for_selector(".lobi")
+            olu.click("text=Odadan çık")
+            olu.click("text=Karnem")
+            olu.wait_for_selector(".lakaplar")
+            olu.wait_for_timeout(700)
+            olu.screenshot(path=str(CIKTI / f"{N}-18-karne.png"), full_page=True)
         else:
             ilk.wait_for_selector(".aksam", timeout=20000)
         t.close()

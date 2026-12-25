@@ -35,6 +35,7 @@ let kilit = null;
 let girisli = false;
 let oyAni = -1e4;
 let siradaki;
+let karne = null;
 let gelenler = null;
 let tanidik = new Set();
 const acikBolumler = new Set();
@@ -253,7 +254,12 @@ const eylem = {
   kopyala: () => dene(() => kopyala(location.href)),
   ses: () => { ses.sesiDegistir(); eylem.tazele(); },
   tazele: () => { if (d) ciz(); else sayfaGoster(document.getElementById('kod')?.value); },
-  sayfa: (sayfa) => { history.pushState({ sayfa }, ''); sayfaGoster(); },
+  sayfa: (sayfa) => {
+    history.pushState({ sayfa }, '');
+    if (sayfa === 'karne') dene(async () => { karne = await cagir('karnem'); if (history.state?.sayfa === 'karne' && !d) sayfaGoster(); });
+    sayfaGoster();
+  },
+  karnem: () => karne,
   geri: () => history.back(),
   tazeOy: () => performance.now() - oyAni < 600,
   katil: (kod) => odayaGir(kod),
@@ -326,6 +332,11 @@ const eylem = {
     if (secim.yer === buYer) { secim.hedef = id ?? undefined; secim.verildi = id; oyAni = performance.now(); }
     ses.muhur();
     await yenile();
+  }),
+  tahminEt: (p_hedef) => dene(async () => {
+    d.ben.tahmin = p_hedef;
+    ciz();
+    await cagir('tahmin_et', { p_kod: d.kod, p_hedef });
   }),
   oylamaIste: () => dene(async () => {
     const buYer = secim.yer;

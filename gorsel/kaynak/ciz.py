@@ -229,27 +229,31 @@ def main():
 
 def portreler():
     """roller-asil.png altı portrelik tek tabakadır. Kumaş dokusu atılır, üç renk oyunun paletine çekilir."""
-    import numpy as np
-    from PIL import Image, ImageFilter
+    from PIL import Image
     t = Image.open(Path(__file__).parent / "roller-asil.png").convert("RGB")
     g, y = t.size
     sutun, satir = (0, .319, .661, 1), (0, .503, 1)
     for i, ad in enumerate(("vampir", "koylu", "hekim", "falci", "avci", "deli")):
         sx, sy = i % 3, i // 3
-        k = t.crop((int(sutun[sx]*g), int(satir[sy]*y), int(sutun[sx+1]*g), int(satir[sy+1]*y))).filter(ImageFilter.GaussianBlur(1.2))
-        p = np.asarray(k).astype(float)
-        renk = np.array([[int(c[j:j+2], 16) for j in (1, 3, 5)] for c in ("#D0CDBE", "#26302B", "#7D2F49")], float)
-        uzak = np.stack([((p - c)**2).sum(-1) for c in renk], -1)
-        pay = np.exp(-(uzak - uzak.min(-1, keepdims=True)) / 900)
-        pay /= pay.sum(-1, keepdims=True)
-        for ton, palet in (("gunduz", GUNDUZ), ("gece", ("#262D2A", "#6F776E", "#858B80"))):
-            hedef = np.array([[int(c[j:j+2], 16) for j in (1, 3, 5)] for c in palet], float)
-            r = Image.fromarray((pay @ hedef).round().astype("uint8"))
-            b = max(r.size)
-            kare = Image.new("RGB", (b, b), palet[0])
-            kare.paste(r, ((b - r.width) // 2, b - r.height))
-            kare.resize((320, 320), Image.LANCZOS).save(CIKTI / f"rol-{ad}-{ton}.webp", quality=80, method=6)
+        portre(ad, t.crop((int(sutun[sx]*g), int(satir[sy]*y), int(sutun[sx+1]*g), int(satir[sy+1]*y))))
+    portre("muhtar", Image.open(Path(__file__).parent / "muhtar-asil.png").convert("RGB").resize((512, 512), Image.LANCZOS))
 
+
+def portre(ad, k):
+    import numpy as np
+    from PIL import Image, ImageFilter
+    p = np.asarray(k.filter(ImageFilter.GaussianBlur(1.2))).astype(float)
+    renk = np.array([[int(c[j:j+2], 16) for j in (1, 3, 5)] for c in ("#D0CDBE", "#26302B", "#7D2F49")], float)
+    uzak = np.stack([((p - c)**2).sum(-1) for c in renk], -1)
+    pay = np.exp(-(uzak - uzak.min(-1, keepdims=True)) / 900)
+    pay /= pay.sum(-1, keepdims=True)
+    for ton, palet in (("gunduz", GUNDUZ), ("gece", ("#262D2A", "#6F776E", "#858B80"))):
+        hedef = np.array([[int(c[j:j+2], 16) for j in (1, 3, 5)] for c in palet], float)
+        r = Image.fromarray((pay @ hedef).round().astype("uint8"))
+        b = max(r.size)
+        kare = Image.new("RGB", (b, b), palet[0])
+        kare.paste(r, ((b - r.width) // 2, b - r.height))
+        kare.resize((320, 320), Image.LANCZOS).save(CIKTI / f"rol-{ad}-{ton}.webp", quality=80, method=6)
 
 
 def simgeler():

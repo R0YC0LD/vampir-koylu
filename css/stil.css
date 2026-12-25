@@ -124,7 +124,7 @@ button:disabled { cursor: default; }
 .simgeli.baglanti { text-decoration-line: underline; }
 
 #ekran > .menu { padding-top: 0; }
-.menu .sahne { flex: none; margin: 0 -16px; height: clamp(128px, 100dvh - 458px, 340px); }
+.menu .sahne { flex: none; margin: 0 -16px; height: clamp(128px, 100dvh - 516px, 340px); }
 .menu .sahne .ay { transform: translateY(250px); animation: dogar 2.2s var(--yol) both; }
 @keyframes dogar { from { transform: translateY(600px); } }
 .gecis .menu .sahne .ay { animation-duration: 1ms; }
@@ -144,6 +144,19 @@ button:disabled { cursor: default; }
 .yolluk:active .im { transform: translateX(6px); }
 .akis { list-style: none; display: grid; gap: 20px; }
 .akis li { display: grid; grid-template-columns: 56px 1fr; gap: 16px; align-items: start; }
+.lakaplar li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-top: 1px solid var(--cizgi); }
+.lakaplar p { font-size: 14px; color: var(--ikincil); }
+.lakaplar span { flex: none; font-size: 14px; color: var(--ikincil); }
+.lakaplar .alindi span { color: var(--eylem); font-weight: 600; }
+.puanlar { list-style: none; }
+.puanlar li { display: flex; align-items: center; gap: 12px; min-height: 52px; border-bottom: 1px solid var(--cizgi); }
+.puanlar .foto { width: 36px; }
+.puanlar .ad { flex: 1; }
+.puanlar .sirasi { width: 20px; color: var(--ikincil); }
+.puanlar strong { min-width: 32px; text-align: right; font-size: 20px; }
+.puanlar .benim .ad { font-weight: 600; }
+.defter { list-style: none; display: grid; gap: 16px; }
+.defter h3 { font-size: 16px; }
 .nasil .rolliste li { grid-template-columns: 56px 1fr; }
 
 .kod {
