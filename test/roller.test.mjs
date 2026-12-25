@@ -23,7 +23,7 @@ test('hekim kurbanı kurtarır, kimin kurtulduğu söylenmez', async () => {
   await m.sec(ozel.hekim, d, koylu[0]);
   await m.atla();
   const s = await m.durum(koylu[1]);
-  assert.deepEqual(s.haber, { kurban: null, avlanan: null });
+  assert.deepEqual(s.haber, { kurban: null, ikinci: null, avlanan: null, sevdali: null });
   assert.equal(s.oyuncular.filter((o) => o.canli).length, 9);
 });
 
@@ -49,7 +49,7 @@ test('avcı ölürken saldıran vampirlerden birini götürür', async () => {
   await m.sec(vampir[0], d, ozel.avci);
   await m.atla();
   const s = await m.durum(koylu[0]);
-  assert.deepEqual(s.haber, { kurban: ozel.avci, avlanan: vampir[0] });
+  assert.deepEqual(s.haber, { kurban: ozel.avci, ikinci: null, avlanan: vampir[0], sevdali: null });
   assert.equal(s.oyuncular.filter((o) => o.canli).length, 7);
 });
 

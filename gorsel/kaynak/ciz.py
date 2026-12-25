@@ -236,6 +236,10 @@ def portreler():
     for i, ad in enumerate(("vampir", "koylu", "hekim", "falci", "avci", "deli")):
         sx, sy = i % 3, i // 3
         portre(ad, t.crop((int(sutun[sx]*g), int(satir[sy]*y), int(sutun[sx+1]*g), int(satir[sy+1]*y))))
+    t = Image.open(Path(__file__).parent / "yeni-roller-asil.png").convert("RGB")
+    for i, ad in enumerate(("usak", "cilingir", "pehlivan", "gulyabani", "hasim", "sevda")):
+        # Hasmın karesine yandaki sevdalının yazması taşıyor.
+        portre(ad, t.crop((i % 3 * 512, i // 3 * 512, i % 3 * 512 + (478 if ad == "hasim" else 512), i // 3 * 512 + 512)))
     portre("muhtar", Image.open(Path(__file__).parent / "muhtar-asil.png").convert("RGB").resize((512, 512), Image.LANCZOS))
 
 

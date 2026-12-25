@@ -157,6 +157,24 @@ button:disabled { cursor: default; }
 .puanlar .benim .ad { font-weight: 600; }
 .defter { list-style: none; display: grid; gap: 16px; }
 .defter h3 { font-size: 16px; }
+.taraf + .taraf { margin-top: 8px; }
+.taraf h3 { font-size: 14px; color: var(--ikincil); padding: 4px 0 8px; }
+.secili { margin-left: auto; font-weight: 400; color: var(--ikincil); }
+.bolum summary:has(.secili)::after { margin-left: 0; }
+.modlar { list-style: none; padding: 0 0 12px; display: grid; }
+.mod { display: grid; grid-template-columns: 56px 1fr; gap: 12px; align-items: center; width: 100%; padding: 8px; text-align: left; border-radius: var(--kose); transition: background-color 160ms var(--yol); }
+.mod strong, .mod .tanim { display: block; }
+.mod .tanim { font-size: 14px; line-height: 1.35; font-weight: 400; color: var(--ikincil); }
+.mod .eksik { color: var(--eylem); }
+.mod[aria-pressed="true"], .mod.secilen { background: var(--secim); }
+.mod[aria-pressed="true"] .tanim, .mod.secilen .tanim { color: var(--yazi); }
+.mod[aria-pressed="true"] .portre, .mod.secilen .portre { mix-blend-mode: multiply; }
+.haller { display: grid; gap: 12px; padding-bottom: 12px; }
+.haller div { display: grid; grid-template-columns: 1fr auto; gap: 0 16px; }
+.haller dt { font-weight: 600; }
+.haller dd { grid-column: 1; margin: 0; font-size: 14px; line-height: 1.35; color: var(--ikincil); }
+.haller .sec { grid-area: 1 / 2 / span 2; align-self: center; }
+.olay { display: grid; padding: 12px 0; border: solid var(--cizgi); border-width: 1px 0; }
 .nasil .rolliste li { grid-template-columns: 56px 1fr; }
 
 .kod {
@@ -267,6 +285,7 @@ select {
 .basili { display: flex; align-items: flex-end; gap: 12px; margin-top: 16px; animation: kalip 700ms var(--yol) 500ms both; }
 .basili .foto { width: 160px; font-size: 64px; }
 .basili .foto + .foto { width: 96px; font-size: 40px; }
+.basili:has(.foto:nth-child(3)) { flex-wrap: wrap; }
 @keyframes kalip { from { opacity: 0; transform: scale(1.35) rotate(-3deg); } 45% { opacity: 1; transform: scale(.97) rotate(0); } }
 .safak { animation: agar 1.6s ease-out; }
 @keyframes agar { from { box-shadow: 0 0 0 100vmax #1B211F, inset 0 0 0 100vmax #1B211F; } to { box-shadow: 0 0 0 100vmax #1B211F00, inset 0 0 0 100vmax #1B211F00; } }
@@ -309,6 +328,8 @@ select {
 .final .portre { width: 132px; animation: kalip 700ms var(--yol) 150ms both; }
 .bitti .kisiler li { animation: gel 360ms var(--yol) calc(700ms + min(var(--i), 12) * 140ms) both; }
 .bitti .kisiler .portre { width: 48px; }
+.bitti .kisiler .ad, .bitti .kisiler .kucuk { white-space: normal; overflow: visible; }
+.bitti .kisiler li { padding: 6px 0; }
 .rolu { font-weight: 600; }
 .vampir .rolu { color: var(--eylem); }
 

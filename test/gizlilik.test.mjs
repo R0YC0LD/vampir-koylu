@@ -5,7 +5,7 @@ import { kimlik, masa } from './masa.mjs';
 
 test('otomatik vampir sayısı kişi ve rollere göre değişir', async () => {
   const { db } = await veritabaniAc();
-  for (const [n, sade, rollu] of [[4, 1, 1], [5, 1, 1], [6, 1, 2], [9, 1, 2], [10, 2, 3], [14, 2, 4], [18, 3, 5], [28, 4, 8]]) {
+  for (const [n, sade, rollu] of [[4, 1, 1], [5, 1, 1], [6, 1, 1], [7, 1, 2], [9, 1, 2], [10, 2, 2], [14, 2, 3], [18, 2, 4], [28, 3, 7]]) {
     const { rows: [r] } = await db.query(`select oyun.vampir_sayisi($1::int, oyun.varsayilan_ayar() || '{"hekim":false,"falci":false}') s,
       oyun.vampir_sayisi($1::int, oyun.varsayilan_ayar()) r`, [n]);
     assert.deepEqual([r.s, r.r], [sade, rollu], `${n} kişi`);

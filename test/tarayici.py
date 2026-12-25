@@ -96,6 +96,7 @@ try:
         ilk.click("text=Oyunu başlat")
         for x in s:
             x.wait_for_selector(".rol")
+        ilk.wait_for_timeout(1000)
         cek(ilk, "05-rol-kapali")
         rol = {}
         for x in s:
@@ -109,7 +110,7 @@ try:
         sade = [x for x in s if rol[x] == "Köylüsün"]
         koylu = [x for x in s if x not in vampir + [hekim, falci]]
         assert hekim and falci and (N < 8 or (avci and deli and muhtar)), rol.values()
-        assert len(vampir) == (N // 3 if N >= 8 else (2 * N + 2) // 7), rol.values()
+        assert len(vampir) == (N // 3 if N >= 8 else 1), rol.values()
         for x, ad in ((hekim, "hekim"), (falci, "falci"), (avci, "avci"), (deli, "deli"), (muhtar, "muhtar")):
             if x:
                 cek(x, f"06b-rol-{ad}")

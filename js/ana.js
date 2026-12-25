@@ -5,7 +5,7 @@ import { ayarDegeri, ayarYaz } from './tercih.js';
 import { baskilariHazirla } from './baski.js';
 import { sahneleriYukle, sacil } from './sahne.js';
 import { dengeTahmini } from './denge.js';
-import { SECMELI, ONERILEN } from './roller.js';
+import { SECMELI, ONERILEN, HALLER } from './roller.js';
 import { bildirimleriAc, bildirimDurumu, hizmetiKaydet, bildirimleriTopla } from './bildirim.js';
 
 const kok = document.getElementById('ekran');
@@ -293,13 +293,14 @@ const eylem = {
   denge: () => {
     if (!d.baslar) return null;
     const n = d.oyuncular.length;
-    const roller = SECMELI.filter((r) => d.ayar[r]);
-    const vampir = d.vampir_sayisi;
-    const ad = `${n}/${vampir}/${roller}`;
+    const roller = SECMELI.filter((r) => d.ayar[r] && r !== 'gulyabani');
+    const hal = Object.fromEntries(['gulyabani', ...Object.keys(HALLER)].map((x) => [x, d.ayar[x]]));
+    const { vampir } = d.ayar;
+    const ad = [n, vampir, roller, Object.values(hal)].join('/');
     if (!dengeler.has(ad)) {
       dengeler.set(ad, null);
       setTimeout(() => {
-        const s = dengeTahmini(n, vampir, roller, n > 14 ? 250 : 600);
+        const s = dengeTahmini(n, vampir, roller, hal, n > 14 ? 250 : 600);
         const [koy, deli] = [s.koy, s.deli].map((x) => Math.round(x * 20) * 5);
         dengeler.set(ad, { koy, deli, vampir: 100 - koy - deli });
         if (d?.faz === 'lobi') ciz();
